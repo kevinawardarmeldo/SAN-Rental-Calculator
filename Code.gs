@@ -11,7 +11,7 @@
  * Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone).
  */
 
-const CLIENT_ID = 'PASTE_YOUR_OAUTH_CLIENT_ID.apps.googleusercontent.com';
+const CLIENT_ID = '726251860471-99131cjfnrcblmbvssms4jtb4kdf8o5u.apps.googleusercontent.com';
 
 const TABLES = {
   Users: ['email', 'name', 'role', 'active'],
