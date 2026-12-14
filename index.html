@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAN Rental Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--ink:#14181F;--muted:#4B5563;--line:#E4E7EC;--bg:#F4F5F7;--card:#fff;--accent:#0F5E57;--accent-d:#0A403B;--warn-bg:#FFF7ED;--warn-b:#FDBA74;--warn:#7C2D12;--ok-bg:#ECFDF5;--ok:#064E3B;--err-bg:#FEF2F2;--err:#7F1D1D}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--ink);font-size:14px}
+a{color:var(--accent)}a:hover{color:var(--accent-d)}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;margin:0}
+h1{font-size:26px}h2{font-size:16px}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{height:36px;border:1px solid #D1D5DB;border-radius:8px;padding:0 10px;background:#fff;min-width:0}
+textarea{height:auto;padding:8px 10px;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn{height:36px;padding:0 14px;border:1px solid #D1D5DB;background:#fff;border-radius:8px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#F9FAFB}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.pri:hover{background:var(--accent-d)}
+.btn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.link{border:0;background:none;color:var(--accent);padding:0 6px;height:auto}
+.btn.danger{color:#B91C1C}
+.btn:disabled{opacity:.5;cursor:default}
+.shell{display:flex;flex-wrap:wrap;min-height:100vh}
+.side{flex:1 1 210px;max-width:230px;background:var(--ink);color:#E5E7EB;padding:20px 14px;display:flex;flex-direction:column;gap:2px}
+.side .brand{font-family:'Space Grotesk';font-weight:700;font-size:19px;color:#fff;padding:0 8px 18px}
+.side a{color:#C7CDD6;padding:9px 12px;border-radius:8px;text-decoration:none}
+.side a.on,.side a:hover{background:#24303F;color:#fff}
+.side .sec{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#8B95A3;padding:14px 12px 4px}
+.side .me{margin-top:auto;padding:14px 8px 0;font-size:12px;color:#9CA3AF;display:flex;flex-direction:column;gap:6px}
+.side .me button{align-self:flex-start;background:none;border:1px solid #3A4656;color:#C7CDD6;border-radius:6px;padding:4px 10px;cursor:pointer}
+main{flex:999 1 560px;min-width:0;padding:24px 28px 60px;display:flex;flex-direction:column;gap:18px}
+@media(max-width:780px){.side{max-width:none;flex-direction:row;flex-wrap:wrap;align-items:center}.side .brand{padding:0 10px 0 4px}.side .sec{display:none}.side .me{margin:0 0 0 auto;padding:0}main{padding:16px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.fld input,.fld select,.fld textarea{color:var(--ink);font-size:14px}
+.muted{color:var(--muted)}.small{font-size:12px}
+.chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:99px;background:#F3F4F6;color:#374151;white-space:nowrap}
+.chip.Sent{background:#DBEAFE;color:#1E3A8A}.chip.Won{background:#D1FAE5;color:var(--ok)}.chip.Lost,.chip.Cancelled{background:#FEE2E2;color:var(--err)}
+.chip.warn{background:#FFEDD5;color:var(--warn)}
+.tw{overflow-x:auto}
+table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.t th,.t td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.t thead th{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:#F9FAFB;font-weight:600;white-space:nowrap}
+.t tbody tr:last-child td{border-bottom:0}
+.t .r{text-align:right}
+.t input,.t select{height:32px;font-size:13px;padding:0 8px;width:100%}
+.t input.num{text-align:right}
+.t tr.sub td{border-bottom:1px solid var(--line);background:#FFFBF5;padding-top:4px}
+.edit-t td{padding:4px 5px}.edit-t input,.edit-t select{min-width:70px}
+.warn{background:var(--warn-bg);border:1px solid var(--warn-b);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:12.5px}
+.note{background:#F9FAFB;border-radius:8px;padding:9px 11px;font-size:12.5px;color:#374151}
+.okbox{background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:12px;font-weight:700;font-size:17px;display:flex;justify-content:space-between;gap:10px}
+.sum{display:flex;flex-direction:column;gap:8px}
+.sum .ln{display:flex;justify-content:space-between;gap:12px}
+.sum .tot{border-top:1px solid var(--line);padding-top:8px;font-weight:600}
+.sum .hd{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-top:8px}
+.ed{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.ed .left{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.ed aside{flex:1 1 300px;max-width:380px;position:sticky;top:16px}
+.picker{position:relative;flex:1 1 260px}
+.picker .res{position:absolute;z-index:20;left:0;right:0;top:40px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);max-height:360px;overflow:auto}
+.picker .res button{display:flex;width:100%;justify-content:space-between;gap:10px;padding:9px 12px;border:0;background:#fff;text-align:left;cursor:pointer;border-bottom:1px solid #F1F2F4}
+.picker .res button:hover,.picker .res button:focus{background:#F0FDF9}
+.seg{display:inline-flex;border:1px solid #D1D5DB;border-radius:8px;overflow:hidden}
+.seg button{height:34px;padding:0 12px;border:0;background:#fff;font-weight:600;cursor:pointer}
+.seg button.on{background:var(--ink);color:#fff}
+.stat{font-size:26px;font-weight:700}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:100;display:flex;flex-direction:column;gap:8px;align-items:center}
+#toast div{background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,.2);max-width:90vw}
+#toast div.err{background:#991B1B}
+#login{position:fixed;inset:0;background:var(--ink);display:none;align-items:center;justify-content:center;padding:24px;z-index:90}
+#login .box{width:100%;max-width:420px;background:#fff;border-radius:16px;padding:36px;display:flex;flex-direction:column;gap:16px}
+.loading{padding:40px;text-align:center;color:var(--muted)}
+/* print preview */
+#print{display:none;position:fixed;inset:0;z-index:80;background:#E5E7EB;overflow:auto}
+#print .bar{position:sticky;top:0;display:flex;gap:8px;justify-content:center;padding:12px;background:#E5E7EB;z-index:2}
+.doc{width:210mm;min-height:297mm;margin:0 auto 30px;background:#fff;padding:16mm 15mm;box-shadow:0 4px 20px rgba(0,0,0,.1);font-size:11.5px;color:var(--ink);position:relative}
+.doc h1{font-size:22px}.doc .co{font-family:'Space Grotesk';font-weight:700;font-size:17px}
+.doc table.t{font-size:11px}.doc .t th,.doc .t td{padding:5px 7px}
+.doc .t thead th{background:none;border-bottom:1.5px solid var(--ink);font-size:9.5px}
+.doc .info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;background:#F9FAFB;border-radius:8px;padding:10px 12px;margin:14px 0}
+.doc .info.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.doc .lbl{font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.doc .sig{display:flex;justify-content:space-between;gap:20px;margin-top:36px}
+.doc .sig div{min-width:150px}.doc .sig .space{height:56px}
+.doc .wm{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:44px;font-weight:700;color:rgba(185,28,28,.12);transform:rotate(-18deg);pointer-events:none}
+.doc .terms{white-space:pre-line;font-size:10.5px;line-height:1.55;margin-top:14px}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff}
+  body>*:not(#print){display:none!important}
+  #print{display:block!important;position:static;background:#fff;overflow:visible}
+  #print .bar{display:none}
+  .doc{margin:0;box-shadow:none;width:auto;min-height:auto;padding:0}
+}
+</style>
+</head>
+<body>
+<div id="app"><div class="loading">Loading…</div></div>
+<div id="login"><div class="box">
+  <div style="font-family:'Space Grotesk';font-weight:700;font-size:14px;color:var(--accent);letter-spacing:.05em">SOLUSI AUDIO NUSANTARA</div>
+  <h1 style="font-size:28px">Rental calculator</h1>
+  <p class="muted" style="margin:0;line-height:1.5">Sign in with the Google account your admin added. Other accounts are turned away.</p>
+  <div id="gbtn" style="min-height:44px"></div>
+  <div id="loginMsg"></div>
+</div></div>
+<div id="print"></div>
+<div id="toast" aria-live="polite"></div>
+
+<script>
+/* ============ CONFIG: fill these two in (see README) ============ */
+const CONFIG = {
+  CLIENT_ID: 'PASTE_YOUR_OAUTH_CLIENT_ID.apps.googleusercontent.com',
+  API_URL: 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL'
+};
+
+/* ============ helpers ============ */
+const S = { token: null, exp: 0, boot: null, dirty: false, curHash: '', skipHash: false };
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const n = x => { const v = Number(String(x == null ? '' : x).replace(/,/g, '')); return isFinite(v) ? v : 0; };
+const fmt = x => Math.round(n(x)).toLocaleString('en-US');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pctVal = x => +(n(x) * 100).toFixed(2);
+const pctStr = x => pctVal(x) + '%';
+const truthy = v => v === true || String(v).toUpperCase() === 'TRUE';
+const isAdmin = () => !!(S.boot && S.boot.user.role === 'Admin');
+const clone = o => JSON.parse(JSON.stringify(o));
+const uid = p => p + '-' + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 46656).toString(36).toUpperCase();
+function localDate(d = new Date()) { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+function fdate(s, lang) { if (!s) return ''; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s)); if (!m) return esc(s); return (+m[3]) + ' ' + (lang === 'id' ? BULAN : MONTHS)[+m[2] - 1] + ' ' + m[1]; }
+function frange(a, b, lang) { if (!a) return ''; if (!b || b === a) return fdate(a, lang); return fdate(a, lang) + ' – ' + fdate(b, lang); }
+function addDays(s, k) { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + k); return localDate(d); }
+function dayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+function toast(msg, kind) { const d = document.createElement('div'); if (kind) d.className = kind; d.textContent = msg; $('#toast').appendChild(d); setTimeout(() => d.remove(), kind === 'err' ? 7000 : 3500); }
+const byId = (arr, id) => (arr || []).find(x => x.id === id);
+const segName = id => (byId(S.boot.segments, id) || {}).name || '';
+const vendorName = id => (byId(S.boot.vendors, id) || {}).name || '';
+function eqName(e) { return [e.brand, e.type].filter(x => String(x || '').trim()).join(' ') || e.description || e.id; }
+
+/* Client rate per day and lease cost per day (same rules as the backend). */
+function catMap() { const m = {}; S.boot.categories.forEach(c => m[c.name] = c); return m; }
+function eqRate(e, cm) {
+  if (n(e.rate_override) > 0) return n(e.rate_override);
+  const c = (cm || catMap())[e.category] || {};
+  const pct = (e.rate_pct !== '' && e.rate_pct != null) ? n(e.rate_pct) : n(c.default_rate_pct);
+  const rnd = n(e.rounding) || n(c.default_rounding) || 25000;
+  const raw = n(e.buying_price) * pct;
+  return raw > 0 ? Math.ceil(raw / rnd - 1e-9) * rnd : 0;
+}
+function eqLease(e) { return n(e.lease_day_override) > 0 ? n(e.lease_day_override) : Math.round(n(e.buying_price) * n(S.boot.settings.lease_pct)); }
+
+/* ============ pricing (keep identical to calcQuote in Code.gs) ============ */
+function calcQuote(q, lines) {
+  const n = x => { const v = Number(String(x === null || x === undefined ? '' : x).replace(/,/g, '')); return isFinite(v) ? v : 0; };
+  const ed = Math.max(1, n(q.event_days) || 1);
+  const cd = (q.crew_days === '' || q.crew_days === null || q.crew_days === undefined) ? ed : Math.max(0, n(q.crew_days));
+  const m = Math.min(0.9, Math.max(0, n(q.margin_pct)));
+  const d = Math.min(1, Math.max(0, n(q.discount_pct)));
+  const r = { equipBase: 0, manBase: 0, evBase: 0, subtotalBase: 0, subtotalClient: 0, discount: 0, price: 0,
+    costMan: 0, costEvent: 0, costSubcon: 0, costLease: 0, totalCost: 0, profit: 0, profitPct: 0, watt: 0,
+    lines: [], eventDays: ed, crewDays: cd, margin: m, discountPct: d };
+  (lines || []).forEach(l => {
+    const qty = n(l.qty), rate = n(l.rate);
+    const days = l.kind === 'equipment' ? ed : (l.basis === 'day' ? cd : 1);
+    const unit = Math.round(rate / (1 - m));
+    const total = qty * unit * days;
+    r.subtotalClient += total;
+    if (l.kind === 'equipment') {
+      r.equipBase += qty * rate * days;
+      r.costLease += n(l.own_qty) * n(l.lease_day) * ed;
+      r.costSubcon += n(l.subcon_qty) * n(l.subcon_cost) * ed;
+      r.watt += qty * n(l.watt);
+    } else if (l.basis === 'day') {
+      r.manBase += qty * rate * days;
+      r.costMan += qty * n(l.cost) * days;
+    } else {
+      r.evBase += qty * rate;
+      r.costEvent += qty * n(l.cost);
+    }
+    r.lines.push({ days: days, unit: unit, total: total });
+  });
+  r.subtotalBase = r.equipBase + r.manBase + r.evBase;
+  r.discount = Math.round(r.subtotalClient * d);
+  r.price = r.subtotalClient - r.discount;
+  r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease;
+  r.profit = r.price - r.totalCost;
+  r.profitPct = r.price ? r.profit / r.price : 0;
+  return r;
+}
+
+/* ============ auth ============ */
+function jwt(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return {}; } }
+function onCredential(resp) {
+  S.token = resp.credential; S.exp = n(jwt(S.token).exp) * 1000;
+  sessionStorage.setItem('san_tok', S.token);
+  $('#login').style.display = 'none';
+  if (S._resume) { const r = S._resume; S._resume = null; r(); }
+  if (!S.boot) boot();
+}
+function showLogin(msg) {
+  $('#login').style.display = 'flex';
+  $('#loginMsg').innerHTML = msg ? `<div class="warn" style="background:var(--err-bg);border-color:#FCA5A5;color:var(--err)">${esc(msg)}</div>` : '';
+  if (window.google && google.accounts && google.accounts.id) {
+    google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', width: 300 });
+  }
+}
+let refreshing = null;
+function ensureToken() {
+  if (S.token && S.exp - Date.now() > 120000) return Promise.resolve();
+  if (!refreshing) {
+    refreshing = new Promise(res => {
+      S._resume = res;
+      try { google.accounts.id.prompt(); } catch (e) {}
+      setTimeout(() => { if (S._resume) showLogin(S.boot ? 'Your session ended. Sign in again to continue; nothing on screen is lost.' : ''); }, 6000);
+    }).finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+function signOut() {
+  try { google.accounts.id.disableAutoSelect(); } catch (e) {}
+  sessionStorage.removeItem('san_tok'); S.token = null; S.exp = 0; S.boot = null; S.dirty = false;
+  $('#app').innerHTML = ''; showLogin();
+}
+async function api(action, payload) {
+  await ensureToken();
+  let res;
+  try {
+    res = await fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token: S.token, action: action, payload: payload || {} }) });
+  } catch (e) { throw new Error('Cannot reach the server. Check your connection.'); }
+  let j;
+  try { j = await res.json(); } catch (e) { throw new Error('The server sent an unexpected reply. Check API_URL and the deployment.'); }
+  if (!j.ok) {
+    if (j.auth) { S.token = null; S.exp = 0; sessionStorage.removeItem('san_tok'); showLogin(j.error); }
+    throw new Error(j.error);
+  }
+  return j.data;
+}
+async function boot() {
+  $('#app').innerHTML = '<div class="loading">Loading data…</div>';
+  try {
+    S.boot = await api('bootstrap');
+    renderShell(); route();
+  } catch (e) {
+    $('#app').innerHTML = '';
+    showLogin(e.message);
+  }
+}
+async function reboot() { S.boot = await api('bootstrap'); renderShell(); }
+
+window.addEventListener('load', () => {
+  if (CONFIG.CLIENT_ID.indexOf('PASTE_') === 0 || CONFIG.API_URL.indexOf('PASTE_') === 0) {
+    $('#app').innerHTML = '<div class="loading">Setup not finished: open index.html and fill in CONFIG.CLIENT_ID and CONFIG.API_URL (see README).</div>';
+    return;
+  }
+  const t = sessionStorage.getItem('san_tok');
+  if (t && n(jwt(t).exp) * 1000 - Date.now() > 120000) { S.token = t; S.exp = n(jwt(t).exp) * 1000; }
+  (function wait() {
+    if (!(window.google && google.accounts && google.accounts.id)) return setTimeout(wait, 100);
+    google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: true, cancel_on_tap_outside: false });
+    if (S.token) boot(); else { $('#app').innerHTML = ''; showLogin(); google.accounts.id.prompt(); }
+  })();
+});
+window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('hashchange', () => {
+  if (S.skipHash) { S.skipHash = false; return; }
+  if (S.dirty && !confirm('You have unsaved changes. Leave this page anyway?')) { S.skipHash = true; location.hash = S.curHash; return; }
+  S.dirty = false; route();
+});
+
+/* ============ shell & routing ============ */
+function renderShell() {
+  const a = isAdmin(), u = S.boot.user;
+  $('#app').innerHTML = `<div class="shell">
+  <nav class="side" aria-label="Main">
+    <div class="brand">SAN Rental</div>
+    <a href="#/quote/new" data-nav="#/quote/new">New quote</a>
+    <a href="#/quotes" data-nav="#/quotes">Quotes</a>
+    <a href="#/table/Clients" data-nav="#/table/Clients">Clients</a>
+    ${a ? `<div class="sec">Catalog</div>
+    <a href="#/table/Equipment" data-nav="#/table/Equipment">Equipment</a>
+    <a href="#/units" data-nav="#/units">Units &amp; serials</a>
+    <a href="#/table/Categories" data-nav="#/table/Categories">Categories</a>
+    <a href="#/table/Services" data-nav="#/table/Services">Crew &amp; services</a>
+    <a href="#/table/VendorServices" data-nav="#/table/VendorServices">Vendor services</a>
+    <a href="#/table/Vendors" data-nav="#/table/Vendors">Vendors</a>
+    <div class="sec">Admin</div>
+    <a href="#/table/Segments" data-nav="#/table/Segments">Segments</a>
+    <a href="#/table/Users" data-nav="#/table/Users">Users</a>
+    <a href="#/settings" data-nav="#/settings">Settings</a>` : ''}
+    <div class="me"><span>${esc(u.name)}<br>${esc(u.email)} · ${esc(u.role)}</span><button type="button" onclick="signOut()">Sign out</button></div>
+  </nav>
+  <main id="main"></main></div>`;
+}
+const ROUTES = [
+  [/^#\/quotes$/, () => viewQuotes()],
+  [/^#\/quote\/(.+)$/, m => viewQuote(m[1])],
+  [/^#\/do\/(.+)$/, m => viewDO(m[1])],
+  [/^#\/table\/(\w+)$/, m => viewTable(m[1])],
+  [/^#\/units$/, () => viewUnits()],
+  [/^#\/settings$/, () => viewSettings()]
+];
+function route() {
+  if (!S.boot) return;
+  if (!$('#main')) renderShell();
+  let h = location.hash || '#/quotes';
+  if (h === '#/' || h === '#') h = '#/quotes';
+  S.curHash = location.hash;
+  $$('.side a').forEach(a => a.classList.toggle('on', h === a.dataset.nav || (a.dataset.nav === '#/quotes' && /^#\/(quote\/(?!new)|do\/)/.test(h))));
+  const main = $('#main');
+  main.oninput = main.onchange = main.onclick = main.onkeydown = null;
+  for (const [re, fn] of ROUTES) { const m = re.exec(h); if (m) { fn(m); window.scrollTo(0, 0); return; } }
+  main.innerHTML = '<div class="card">Page not found. <a href="#/quotes">Go to quotes</a></div>';
+}
+
+/* ============ quote list ============ */
+function viewQuotes() {
+  const B = S.boot, main = $('#main');
+  const f = S.qf || (S.qf = { q: '', status: '' });
+  const t = localDate(), ym = t.slice(0, 7), in30 = addDays(t, 30);
+  const c = st => B.quotes.filter(q => q.status === st).length;
+  const wonMonth = B.quotes.filter(q => q.status === 'Won' && String(q.start_date).slice(0, 7) === ym).length;
+  const upcoming = B.quotes.filter(q => q.status === 'Won' && q.start_date >= t && q.start_date <= in30).length;
+  const approvals = B.quotes.filter(q => !truthy(q.discount_approved) && q.status !== 'Lost' && q.status !== 'Cancelled').length;
+  main.innerHTML = `
+  <div class="row between"><h1>Quotes</h1>
+    <div class="row"><label><span class="sr" style="position:absolute;left:-9999px">Search quotes</span><input id="qs" placeholder="Search client, event, number" value="${esc(f.q)}" style="width:260px"></label>
+    <select id="qst" aria-label="Status filter"><option value="">All statuses</option>${['Draft', 'Sent', 'Won', 'Lost', 'Cancelled'].map(s => `<option ${f.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+    <a class="btn pri" href="#/quote/new" style="display:inline-flex;align-items:center;text-decoration:none">+ New quote</a></div></div>
+  <div class="grid">
+    <div class="card"><div class="small muted">Draft</div><div class="stat">${c('Draft')}</div></div>
+    <div class="card"><div class="small muted">Sent, waiting</div><div class="stat">${c('Sent')}</div></div>
+    <div class="card"><div class="small muted">Won, events this month</div><div class="stat">${wonMonth}</div></div>
+    <div class="card"><div class="small muted">Won jobs in the next 30 days</div><div class="stat">${upcoming}</div></div>
+    ${approvals ? `<div class="card"><div class="small muted">Discounts awaiting approval</div><div class="stat" style="color:#B45309">${approvals}</div></div>` : ''}
+  </div>
+  <div class="card tw" style="padding:0"><table class="t"><thead><tr><th>Quote no.</th><th>Client · event</th><th>Segment</th><th>Event date</th><th>Lang</th><th class="r">Client price</th><th>Status</th><th></th></tr></thead><tbody id="qrows"></tbody></table></div>`;
+  const draw = () => {
+    const s = f.q.toLowerCase();
+    const rows = B.quotes.filter(q => (!f.status || q.status === f.status) &&
+      (!s || [q.number, q.client_name, q.event_name, q.venue].join(' ').toLowerCase().includes(s)))
+      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    $('#qrows').innerHTML = rows.length ? rows.map(q => {
+      const hasDo = B.deliveryOrders.some(d => d.quote_id === q.id);
+      return `<tr><td><a href="#/quote/${esc(q.id)}">${esc(q.number)}</a></td>
+      <td>${esc(q.client_name)}<div class="small muted">${esc(q.event_name)}${q.venue ? ' · ' + esc(q.venue) : ''}</div></td>
+      <td>${esc(segName(q.segment_id))}</td><td>${frange(q.start_date, q.end_date)}</td><td>${esc(String(q.lang || 'en').toUpperCase())}</td>
+      <td class="r">${fmt(q.client_price)}</td>
+      <td><span class="chip ${esc(q.status)}">${esc(q.status)}</span>${truthy(q.discount_approved) ? '' : ' <span class="chip warn">needs approval</span>'}</td>
+      <td style="white-space:nowrap"><a href="#/quote/${esc(q.id)}">Open</a> · <button class="btn link" data-a="copy" data-id="${esc(q.id)}">Copy</button>${q.status === 'Won' ? ` · <a href="#/do/${esc(q.id)}">${hasDo ? 'DO' : 'Make DO'}</a>` : ''}${isAdmin() ? ` · <button class="btn link danger" data-a="del" data-id="${esc(q.id)}">Delete</button>` : ''}</td></tr>`;
+    }).join('') : `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${B.quotes.length ? 'No quotes match.' : 'No quotes yet. Start with “New quote”.'}</td></tr>`;
+  };
+  draw();
+  $('#qs').oninput = e => { f.q = e.target.value; draw(); };
+  $('#qst').onchange = e => { f.status = e.target.value; draw(); };
+  main.onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const id = b.dataset.id;
+    if (b.dataset.a === 'copy') { await copyQuote(id); }
+    if (b.dataset.a === 'del') {
+      const q = byId(B.quotes, id);
+      if (!confirm(`Delete ${q.number} (${q.client_name})? Its delivery order is deleted too. This cannot be undone.`)) return;
+      try { await api('deleteQuote', { id }); B.quotes = B.quotes.filter(x => x.id !== id); B.deliveryOrders = B.deliveryOrders.filter(d => d.quote_id !== id); draw(); toast('Quote deleted'); }
+      catch (err) { toast(err.message, 'err'); }
+    }
+  };
+}
+async function copyQuote(id) {
+  try {
+    const r = await api('getQuote', { id });
+    const q = Object.assign(r.quote, { id: '', number: '', status: 'Draft', date: '', discount_approved: 'TRUE' });
+    r.lines.forEach(l => { l.id = ''; });
+    S.copy = { quote: q, lines: r.lines };
+    location.hash = '#/quote/new';
+    toast('Copied. Change the dates and save as a new quote.');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/* ============ quote editor ============ */
+function newQuote() {
+  return { id: '', number: '', status: 'Draft', lang: S.boot.settings.default_lang === 'id' ? 'id' : 'en', segment_id: '',
+    margin_pct: 0, discount_pct: 0, event_days: 1, crew_days: 1, start_date: '', end_date: '', client_id: '', client_name: '',
+    event_name: '', venue: '', notes: '', discount_approved: 'TRUE' };
+}
+async function viewQuote(id) {
+  const main = $('#main');
+  if (id === 'new') {
+    S.Q = S.copy ? S.copy : { quote: newQuote(), lines: [] };
+    S.copy = null;
+    S.Q.avail = null;
+    S.dirty = !!S.Q.lines.length;
+  } else {
+    main.innerHTML = '<div class="loading">Loading quote…</div>';
+    try { const r = await api('getQuote', { id }); S.Q = { quote: r.quote, lines: r.lines, avail: null }; }
+    catch (e) { main.innerHTML = `<div class="card">${esc(e.message)} <a href="#/quotes">Back to quotes</a></div>`; return; }
+  }
+  renderEditor();
+  loadAvail();
+}
+async function loadAvail() {
+  const q = S.Q.quote;
+  if (!q.start_date) { S.Q.avail = null; updateAllLines(); return; }
+  try {
+    S.Q.avail = await api('availability', { start: q.start_date, end: q.end_date || q.start_date, excludeId: q.id });
+    // Re-split own vs subcon for the new dates.
+    S.Q.lines.forEach(l => { if (l.kind === 'equipment') autoSplit(l); });
+    if ($('#eqlines')) drawLines();
+  } catch (e) { toast('Stock check failed: ' + e.message, 'err'); }
+}
+function freeOf(ref) {
+  const a = S.Q.avail; if (!a || !(a.tracked || {})[ref]) return null;
+  return Math.max(0, n(a.owned[ref]) - n(a.booked[ref]));
+}
+function autoSplit(l) {
+  const free = freeOf(l.ref_id);
+  const qty = n(l.qty);
+  l.own_qty = free === null ? qty : Math.min(qty, free);
+  l.subcon_qty = qty - l.own_qty;
+}
+function stockNote(l) {
+  if (l.kind !== 'equipment') return '';
+  const a = S.Q.avail;
+  if (!a) return S.Q.quote.start_date ? '' : '<span class="small muted">Set the event date to check stock.</span>';
+  if (!(a.tracked || {})[l.ref_id]) return '<span class="small muted">Stock not tracked: no units registered for this model yet.</span>';
+  const owned = n(a.owned[l.ref_id]), booked = n(a.booked[l.ref_id]), tent = n(a.tentative[l.ref_id]);
+  const free = Math.max(0, owned - booked), qty = n(l.qty), own = n(l.own_qty);
+  const parts = [];
+  if (qty > free) parts.push(`<b>Short:</b> ${qty} needed, ${free} free on these dates (${owned} owned${booked ? ', ' + booked + ' on won jobs' : ''}).` +
+    (n(l.subcon_qty) ? ` ${n(l.subcon_qty)} set as subcon rent.` : ''));
+  if (own > free) parts.push(`Own qty (${own}) is more than the free units (${free}).`);
+  let html = parts.length ? `<div class="warn">${parts.join(' ')} You can still save and send this quote.</div>` : '';
+  if (tent) html += `<div class="small muted" style="margin-top:4px">${tent} also on sent quotes for these dates.</div>`;
+  return html;
+}
+
+function renderEditor() {
+  const { quote: q } = S.Q, B = S.boot, a = isAdmin(), main = $('#main');
+  const saved = !!q.id;
+  const hasDo = saved && B.deliveryOrders.some(d => d.quote_id === q.id);
+  const seg = byId(B.segments, q.segment_id) || {};
+  const cats = [...new Set(B.equipment.filter(e => truthy(e.active)).map(e => e.category))].filter(Boolean);
+  main.innerHTML = `
+  <div class="row between">
+    <div><div class="small muted">${saved ? esc(q.number) : 'New quote'} · <span class="chip ${esc(q.status)}">${esc(q.status)}</span>
+      ${truthy(q.discount_approved) ? '' : ' <span class="chip warn">discount needs Admin approval</span>'}</div>
+      <h1 style="margin-top:4px">${esc(q.event_name || 'Untitled event')}${q.client_name ? ' · ' + esc(q.client_name) : ''}</h1></div>
+    <div class="row">
+      <button class="btn pri" data-a="save">Save</button>
+      <button class="btn" data-a="print" ${saved ? '' : 'disabled title="Save first"'}>Quotation</button>
+      ${q.status === 'Won' && saved ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/do/${esc(q.id)}">${hasDo ? 'Delivery order' : 'Make delivery order'}</a>
+      <button class="btn" data-a="export">Export for parent app</button>` : ''}
+      ${saved ? '<button class="btn" data-a="copy">Copy</button>' : ''}
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="grid">
+      <label class="fld">Client
+        <div class="row" style="flex-wrap:nowrap;gap:6px"><select data-f="client_id" style="flex:1">
+          <option value="">— choose —</option>${B.clients.slice().sort((x, y) => String(x.name).localeCompare(String(y.name))).map(c => `<option value="${esc(c.id)}" ${c.id === q.client_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          ${q.client_name && !byId(B.clients, q.client_id) ? `<option value="" selected>${esc(q.client_name)}</option>` : ''}
+        </select><button class="btn sm" type="button" data-a="newclient" title="Add a client">+ New</button></div></label>
+      <label class="fld">Event name<input data-f="event_name" value="${esc(q.event_name)}" placeholder="e.g. Wedding reception"></label>
+      <label class="fld">Venue<input data-f="venue" value="${esc(q.venue)}"></label>
+      <label class="fld">Segment<select data-f="segment_id"><option value="">— none —</option>${B.segments.map(s => `<option value="${esc(s.id)}" ${s.id === q.segment_id ? 'selected' : ''}>${esc(s.name)}${n(s.discount_pct) ? ' (disc. ' + pctStr(s.discount_pct) + ')' : ''}</option>`).join('')}</select></label>
+      <label class="fld">Start date<input type="date" data-f="start_date" value="${esc(q.start_date)}"></label>
+      <label class="fld">End date<input type="date" data-f="end_date" value="${esc(q.end_date)}"></label>
+      <label class="fld">Event days<input type="number" min="1" data-f="event_days" value="${esc(q.event_days)}"></label>
+      <label class="fld">Crew days<input type="number" min="0" data-f="crew_days" value="${esc(q.crew_days)}"></label>
+      <label class="fld">Margin up %<input type="number" min="0" max="90" step="0.5" data-f="margin_pct" data-pct value="${pctVal(q.margin_pct)}"></label>
+      <label class="fld">Discount %<input type="number" min="0" max="100" step="0.5" data-f="discount_pct" data-pct value="${pctVal(q.discount_pct)}"></label>
+      <div class="fld">Quotation language<div class="seg" role="group" aria-label="Quotation language"><button type="button" data-a="lang" data-v="en" class="${q.lang !== 'id' ? 'on' : ''}">EN</button><button type="button" data-a="lang" data-v="id" class="${q.lang === 'id' ? 'on' : ''}">ID</button></div></div>
+      <label class="fld">Status<select data-f="status">${['Draft', 'Sent', 'Won', 'Lost', 'Cancelled'].map(s => `<option ${s === q.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+    </div>
+    <div id="segnote">${seg.note ? `<div class="note" style="margin-top:12px">${esc(seg.note)}</div>` : ''}</div>
+    <div id="newclient"></div>
+    <label class="fld" style="margin-top:12px">Internal notes<textarea data-f="notes" rows="2">${esc(q.notes)}</textarea></label>
+  </section>
+
+  <div class="ed">
+    <div class="left">
+      <section class="card">
+        <div class="row between" style="margin-bottom:10px"><h2>Equipment <span class="small muted" style="font-family:Inter;font-weight:400">rate × event days</span></h2></div>
+        <div class="row" style="margin-bottom:10px">
+          <div class="picker"><input id="eqq" placeholder="Search equipment to add (brand, model, type)" style="width:100%" autocomplete="off" aria-label="Search equipment"><div class="res" id="eqres" hidden></div></div>
+          <select id="eqcat" aria-label="Category"><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        </div>
+        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:76px" class="r">Qty</th><th style="width:150px">Own / subcon</th><th class="r" style="width:120px">Rate / day</th>${a ? '<th class="r" style="width:96px">Lease / day</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
+        <tbody id="eqlines"></tbody></table></div>
+      </section>
+      <section class="card">
+        <h2 style="margin-bottom:10px">Crew, transport &amp; other</h2>
+        <div class="row" style="margin-bottom:10px">
+          <select id="addsv" aria-label="Add crew or service"><option value="">+ Crew / service…</option>${B.services.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${fmt(s.client_rate)} / ${s.basis === 'day' ? 'day' : 'event'})</option>`).join('')}</select>
+          <select id="addvs" aria-label="Add vendor service"><option value="">+ Vendor service…</option>${B.vendorServices.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.vendor_id ? ' · ' + esc(vendorName(s.vendor_id)) : ''} (${fmt(s.client_price)})</option>`).join('')}</select>
+          <button class="btn sm" data-a="custom">+ Custom line</button>
+        </div>
+        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:96px">Basis</th><th class="r" style="width:76px">Qty</th><th class="r" style="width:120px">Rate</th>${a ? '<th class="r" style="width:110px">Cost</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
+        <tbody id="svlines"></tbody></table></div>
+      </section>
+    </div>
+    <aside class="card" id="summary"></aside>
+  </div>`;
+  drawLines();
+  bindEditor();
+}
+
+function lineIdx(kindFilter) { return S.Q.lines.map((l, i) => i).filter(i => kindFilter(S.Q.lines[i])); }
+function drawLines() {
+  const a = isAdmin(), L = S.Q.lines;
+  const vendorOpts = sel => `<option value="">— vendor —</option>` + S.boot.vendors.map(v => `<option value="${esc(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  const eq = lineIdx(l => l.kind === 'equipment');
+  $('#eqlines').innerHTML = eq.length ? eq.map(i => {
+    const l = L[i];
+    const rateCell = a ? `<input class="num" type="number" min="0" step="5000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate per day">` : fmt(l.rate);
+    const untracked = S.Q.avail && !(S.Q.avail.tracked || {})[l.ref_id];
+    return `<tr><td>${esc(l.description)}${n(l.rate) ? '' : ' <span class="chip warn">no price</span>'}${untracked ? '<div class="small muted">stock not tracked</div>' : ''}</td>
+      <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
+      <td><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="num" type="number" min="0" style="width:62px" id="own-${i}" data-l="${i}" data-k="own_qty" value="${n(l.own_qty)}" aria-label="Own units"><span class="small muted" id="sub-${i}" style="white-space:nowrap">+ ${n(l.subcon_qty)} subcon</span></div></td>
+      <td class="r">${rateCell}</td>${a ? `<td class="r small muted">${fmt(l.lease_day)}</td>` : ''}
+      <td class="r" id="tot-${i}"></td>
+      <td><button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove ${esc(l.description)}">×</button></td></tr>
+      <tr class="sub" id="subrow-${i}" ${n(l.subcon_qty) || /class="warn"/.test(stockNote(l)) ? '' : 'hidden'}><td colspan="${a ? 7 : 6}">
+        <div id="warn-${i}">${stockNote(l)}</div>
+        <div class="row" id="vend-${i}" style="margin-top:6px;${n(l.subcon_qty) ? '' : 'display:none'}"><span class="small muted">Subcon from</span>
+          <select data-l="${i}" data-k="vendor_id" style="width:200px" aria-label="Subcon vendor">${vendorOpts(l.vendor_id)}</select>
+          ${a ? `<span class="small muted">cost / unit / day</span><input class="num" type="number" min="0" step="5000" style="width:130px" data-l="${i}" data-k="subcon_cost" value="${n(l.subcon_cost)}" aria-label="Subcon cost per unit per day">` : ''}</div>
+      </td></tr>`;
+  }).join('') : `<tr><td colspan="${a ? 7 : 6}" class="muted" style="padding:16px">No equipment yet. Search above to add.</td></tr>`;
+
+  const sv = lineIdx(l => l.kind !== 'equipment');
+  $('#svlines').innerHTML = sv.length ? sv.map(i => {
+    const l = L[i], custom = l.kind === 'custom';
+    const tag = l.kind === 'vendor' ? `<div class="small muted">${esc(vendorName(l.vendor_id) || 'Vendor')}</div>` : (custom ? '<div class="small muted">Custom</div>' : '');
+    return `<tr><td>${custom ? `<input data-l="${i}" data-k="description" value="${esc(l.description)}" placeholder="Description (EN)" aria-label="Description English"><input style="margin-top:4px" data-l="${i}" data-k="description_id" value="${esc(l.description_id)}" placeholder="Uraian (ID)" aria-label="Description Indonesian">` : esc(l.description)}${tag}</td>
+      <td>${custom ? `<select data-l="${i}" data-k="basis" aria-label="Basis"><option value="event" ${l.basis !== 'day' ? 'selected' : ''}>/ event</option><option value="day" ${l.basis === 'day' ? 'selected' : ''}>/ crew day</option></select>` : (l.basis === 'day' ? '/ crew day' : '/ event')}</td>
+      <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
+      <td class="r">${a || custom ? `<input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate">` : fmt(l.rate)}</td>
+      ${a ? `<td class="r"><input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="cost" value="${n(l.cost)}" aria-label="Cost"></td>` : ''}
+      <td class="r" id="tot-${i}"></td>
+      <td><button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove line">×</button></td></tr>`;
+  }).join('') : `<tr><td colspan="${a ? 7 : 6}" class="muted" style="padding:16px">Add crew, transport, rigging, genset or a custom line.</td></tr>`;
+  refreshCalc();
+}
+
+function updateLine(i) {
+  const l = S.Q.lines[i]; if (!l || l.kind !== 'equipment') return;
+  const own = $('#own-' + i); if (own && document.activeElement !== own) own.value = n(l.own_qty);
+  const sub = $('#sub-' + i); if (sub) sub.textContent = '+ ' + n(l.subcon_qty) + ' subcon';
+  const note = stockNote(l);
+  const w = $('#warn-' + i); if (w) w.innerHTML = note;
+  const v = $('#vend-' + i); if (v) v.style.display = n(l.subcon_qty) ? '' : 'none';
+  const r = $('#subrow-' + i); if (r) r.hidden = !(n(l.subcon_qty) || /class="warn"/.test(note));
+}
+function updateAllLines() { if (!$('#eqlines')) return; S.Q.lines.forEach((l, i) => updateLine(i)); refreshCalc(); }
+
+function refreshCalc() {
+  const { quote: q, lines } = S.Q, a = isAdmin();
+  const c = calcQuote(q, lines);
+  lines.forEach((l, i) => {
+    const el = $('#tot-' + i); if (!el) return;
+    const days = c.lines[i].days;
+    el.innerHTML = fmt(n(l.qty) * n(l.rate) * days) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
+  });
+  const seg = byId(S.boot.segments, q.segment_id) || {};
+  const overSeg = n(q.discount_pct) > n(seg.discount_pct) + 1e-9;
+  $('#summary').innerHTML = `<div class="sum">
+    <h2>Summary</h2>
+    <div class="ln"><span>Equipment × ${c.eventDays} day${c.eventDays > 1 ? 's' : ''}</span><span>${fmt(c.equipBase)}</span></div>
+    <div class="ln"><span>Crew × ${c.crewDays} day${c.crewDays !== 1 ? 's' : ''}</span><span>${fmt(c.manBase)}</span></div>
+    <div class="ln"><span>Per-event items</span><span>${fmt(c.evBase)}</span></div>
+    <div class="ln tot"><span>Subtotal</span><span>${fmt(c.subtotalBase)}</span></div>
+    <div class="ln muted"><span>After margin up ${pctStr(c.margin)}</span><span>${fmt(c.subtotalClient)}</span></div>
+    <div class="ln muted"><span>Discount ${pctStr(c.discountPct)}${seg.name ? ' (' + esc(seg.name) + ')' : ''}</span><span>− ${fmt(c.discount)}</span></div>
+    <div class="okbox"><span>Client price</span><span>Rp ${fmt(c.price)}</span></div>
+    ${!a && overSeg ? `<div class="warn">This discount is above the ${esc(seg.name || 'segment')} default (${pctStr(seg.discount_pct)}). An Admin must approve it before the quotation can be printed without the “draft” mark.</div>` : ''}
+    ${a ? `<div class="hd">Internal (Admin only)</div>
+    <div class="ln"><span>Crew cost</span><span>${fmt(c.costMan)}</span></div>
+    <div class="ln"><span>Per-event &amp; vendor cost</span><span>${fmt(c.costEvent)}</span></div>
+    <div class="ln"><span>Subcon equipment rent</span><span>${fmt(c.costSubcon)}</span></div>
+    <div class="ln"><span>Equipment lease cost</span><span>${fmt(c.costLease)}</span></div>
+    <div class="ln tot"><span>Total cost</span><span>${fmt(c.totalCost)}</span></div>
+    <div class="ln" style="font-weight:700"><span>Profit</span><span style="color:${c.profit < 0 ? '#B91C1C' : 'var(--ok)'}">${fmt(c.profit)} · ${(c.profitPct * 100).toFixed(1)}%</span></div>` : ''}
+    <div class="ln small muted" style="margin-top:6px"><span>Total power (RMS)</span><span>${fmt(c.watt)} W</span></div>
+  </div>`;
+}
+
+function bindEditor() {
+  const main = $('#main');
+  const setDirty = () => { S.dirty = true; };
+  main.oninput = e => {
+    const t = e.target;
+    if (t.id === 'eqq') return showEqResults();
+    if (t.dataset.f) {
+      const k = t.dataset.f;
+      if (['client_id', 'segment_id', 'status', 'start_date', 'end_date'].includes(k)) return; // handled on change
+      S.Q.quote[k] = t.hasAttribute('data-pct') ? n(t.value) / 100 : t.value;
+      setDirty();
+      if (['event_days', 'crew_days', 'margin_pct', 'discount_pct'].includes(k)) refreshCalc();
+      return;
+    }
+    if (t.dataset.l != null) {
+      const i = +t.dataset.l, k = t.dataset.k, l = S.Q.lines[i];
+      if (k === 'description' || k === 'description_id' || k === 'vendor_id' || k === 'basis') l[k] = t.value;
+      else l[k] = n(t.value);
+      if (l.kind === 'equipment' && k === 'qty') autoSplit(l);
+      if (l.kind === 'equipment' && k === 'own_qty') { l.own_qty = Math.min(n(l.qty), Math.max(0, n(t.value))); l.subcon_qty = n(l.qty) - l.own_qty; }
+      setDirty(); updateLine(i); refreshCalc();
+    }
+  };
+  main.onchange = e => {
+    const t = e.target, q = S.Q.quote;
+    if (t.id === 'eqcat') return showEqResults(true);
+    if (t.id === 'addsv' && t.value) { addService(t.value); t.value = ''; return; }
+    if (t.id === 'addvs' && t.value) { addVendorService(t.value); t.value = ''; return; }
+    if (t.dataset.l != null) {
+      const l = S.Q.lines[+t.dataset.l];
+      if (t.dataset.k === 'basis') { l.basis = t.value; refreshCalc(); }
+      if (t.dataset.k === 'own_qty') updateLine(+t.dataset.l);
+      return;
+    }
+    const k = t.dataset.f; if (!k) return;
+    setDirty();
+    if (k === 'client_id') {
+      q.client_id = t.value; const c = byId(S.boot.clients, t.value);
+      q.client_name = c ? c.name : '';
+      if (c && c.segment_id && !q.segment_id) { q.segment_id = c.segment_id; applySegment(); }
+      return;
+    }
+    if (k === 'segment_id') { q.segment_id = t.value; applySegment(); return; }
+    if (k === 'status') { q.status = t.value; return; }
+    if (k === 'start_date' || k === 'end_date') {
+      q[k] = t.value;
+      if (k === 'start_date' && (!q.end_date || q.end_date < q.start_date)) { q.end_date = q.start_date; $('[data-f="end_date"]').value = q.end_date; }
+      if (k === 'end_date' && q.start_date && q.end_date < q.start_date) { q.start_date = q.end_date; $('[data-f="start_date"]').value = q.start_date; }
+      if (q.start_date && q.end_date) {
+        const prevEv = n(q.event_days);
+        q.event_days = dayDiff(q.start_date, q.end_date) + 1;
+        if (n(q.crew_days) === prevEv) q.crew_days = q.event_days;
+        $('[data-f="event_days"]').value = q.event_days; $('[data-f="crew_days"]').value = q.crew_days;
+      }
+      refreshCalc(); loadAvail();
+    }
+  };
+  main.onclick = async e => {
+    const b = e.target.closest('[data-a]');
+    if (!b) { if (!e.target.closest('.picker')) $('#eqres').hidden = true; return; }
+    const act = b.dataset.a;
+    if (act === 'addeq') { addEquipment(b.dataset.id); return; }
+    if (act === 'rm') { S.Q.lines.splice(+b.dataset.i, 1); setDirty(); drawLines(); return; }
+    if (act === 'lang') { S.Q.quote.lang = b.dataset.v; setDirty(); $$('[data-a="lang"]').forEach(x => x.classList.toggle('on', x === b)); return; }
+    if (act === 'custom') { S.Q.lines.push({ id: '', kind: 'custom', ref_id: '', description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0 }); setDirty(); drawLines(); return; }
+    if (act === 'save') return saveQuote(b);
+    if (act === 'print') { if (S.dirty) { toast('Save the quote first.'); return; } return openQuotation(); }
+    if (act === 'export') { if (S.dirty) { toast('Save the quote first.'); return; } return exportQuote(); }
+    if (act === 'copy') { if (S.dirty && !confirm('Copy without saving your latest changes?')) return; S.dirty = false; return copyQuote(S.Q.quote.id); }
+    if (act === 'newclient') return newClientForm();
+    if (act === 'saveclient') return saveNewClient(b);
+    if (act === 'cancelclient') { $('#newclient').innerHTML = ''; return; }
+  };
+  main.onkeydown = e => {
+    if (e.target.id === 'eqq' && e.key === 'Enter') { const f = $('#eqres button'); if (f) { e.preventDefault(); f.click(); } }
+    if (e.target.id === 'eqq' && e.key === 'Escape') $('#eqres').hidden = true;
+  };
+  $('#eqq').onfocus = () => showEqResults();
+}
+function applySegment() {
+  const q = S.Q.quote, s = byId(S.boot.segments, q.segment_id) || {};
+  q.discount_pct = n(s.discount_pct); q.margin_pct = n(s.margin_pct);
+  $('[data-f="discount_pct"]').value = pctVal(q.discount_pct);
+  $('[data-f="margin_pct"]').value = pctVal(q.margin_pct);
+  $('[data-f="segment_id"]').value = q.segment_id || '';
+  $('#segnote').innerHTML = s.note ? `<div class="note" style="margin-top:12px">${esc(s.note)}</div>` : '';
+  refreshCalc();
+}
+function showEqResults(keepOpen) {
+  const box = $('#eqres'), s = $('#eqq').value.trim().toLowerCase(), cat = $('#eqcat').value;
+  if (!s && !cat && !keepOpen) { box.hidden = true; return; }
+  const words = s.split(/\s+/).filter(Boolean);
+  const list = S.boot.equipment.filter(e => truthy(e.active) && (!cat || e.category === cat) &&
+    words.every(w => [e.brand, e.type, e.description, e.category].join(' ').toLowerCase().includes(w))).slice(0, 40);
+  box.innerHTML = list.length ? list.map(e => `<button type="button" data-a="addeq" data-id="${esc(e.id)}"><span><b>${esc(eqName(e))}</b> <span class="small muted">${esc(e.category)}${e.description ? ' · ' + esc(e.description) : ''}</span></span><span class="small">${n(e.rate) ? fmt(e.rate) + '/day' : '<span class="chip warn">no price</span>'}</span></button>`).join('')
+    : '<div class="small muted" style="padding:12px">Nothing found.</div>';
+  box.hidden = false;
+}
+function addEquipment(id) {
+  const e = byId(S.boot.equipment, id); if (!e) return;
+  const ex = S.Q.lines.find(l => l.kind === 'equipment' && l.ref_id === id);
+  if (ex) { ex.qty = n(ex.qty) + 1; autoSplit(ex); }
+  else {
+    const l = { id: '', kind: 'equipment', ref_id: id, description: eqName(e), description_id: eqName(e), basis: 'day', qty: 1,
+      rate: n(e.rate), lease_day: n(e.lease_day), watt: n(e.watt), subcon_cost: n(e.subcon_cost_day), vendor_id: '' };
+    autoSplit(l); S.Q.lines.push(l);
+  }
+  S.dirty = true; drawLines();
+  $('#eqq').value = ''; $('#eqres').hidden = true; $('#eqq').focus();
+}
+function addService(id) {
+  const s = byId(S.boot.services, id); if (!s) return;
+  S.Q.lines.push({ id: '', kind: 'service', ref_id: id, description: s.name, description_id: s.name_id || s.name,
+    basis: s.basis === 'day' ? 'day' : 'event', qty: 1, rate: n(s.client_rate), cost: n(s.cost_rate) });
+  S.dirty = true; drawLines();
+}
+function addVendorService(id) {
+  const s = byId(S.boot.vendorServices, id); if (!s) return;
+  S.Q.lines.push({ id: '', kind: 'vendor', ref_id: id, description: s.name, description_id: s.name_id || s.name,
+    basis: 'event', qty: 1, rate: n(s.client_price), cost: n(s.cost), vendor_id: s.vendor_id });
+  S.dirty = true; drawLines();
+}
+function newClientForm() {
+  $('#newclient').innerHTML = `<div class="card" style="margin-top:12px;background:#F9FAFB"><h2 style="margin-bottom:10px">New client</h2>
+  <div class="grid"><label class="fld">Name<input id="nc_name"></label><label class="fld">Contact person<input id="nc_contact"></label>
+  <label class="fld">Phone<input id="nc_phone"></label><label class="fld">Email<input id="nc_email" type="email"></label>
+  <label class="fld">Segment<select id="nc_seg"><option value="">— none —</option>${S.boot.segments.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label></div>
+  <div class="row" style="margin-top:10px"><button class="btn pri sm" data-a="saveclient">Add client</button><button class="btn sm" data-a="cancelclient">Cancel</button></div></div>`;
+  $('#nc_name').focus();
+}
+async function saveNewClient(btn) {
+  const name = $('#nc_name').value.trim(); if (!name) { toast('Enter the client name.', 'err'); return; }
+  const id = uid('CL');
+  btn.disabled = true;
+  try {
+    const r = await api('saveTable', { table: 'Clients', rows: [{ id, name, contact: $('#nc_contact').value, phone: $('#nc_phone').value, email: $('#nc_email').value, segment_id: $('#nc_seg').value, notes: '' }] });
+    S.boot.clients = r.rows;
+    const q = S.Q.quote; q.client_id = id; q.client_name = name;
+    if ($('#nc_seg').value && !q.segment_id) q.segment_id = $('#nc_seg').value;
+    S.dirty = true;
+    renderEditor();
+    if (q.segment_id) applySegment();
+    toast('Client added');
+  } catch (e) { btn.disabled = false; toast(e.message, 'err'); }
+}
+async function saveQuote(btn) {
+  const q = S.Q.quote;
+  if (!q.client_id && !q.client_name) { toast('Choose a client first.', 'err'); return; }
+  const bad = S.Q.lines.find(l => l.kind === 'custom' && !String(l.description).trim());
+  if (bad) { toast('Give every custom line a description.', 'err'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await api('saveQuote', { quote: q, lines: S.Q.lines });
+    const avail = S.Q.avail;
+    S.Q = { quote: r.quote, lines: r.lines, avail };
+    const B = S.boot, i = B.quotes.findIndex(x => x.id === r.quote.id);
+    if (i >= 0) B.quotes[i] = r.quote; else B.quotes.push(r.quote);
+    S.dirty = false;
+    const h = '#/quote/' + r.quote.id;
+    if (location.hash !== h) { S.skipHash = true; location.hash = h; S.curHash = h; }
+    renderEditor();
+    toast('Saved ' + r.quote.number + (truthy(r.quote.discount_approved) ? '' : ' · discount waits for Admin approval'));
+  } catch (e) { toast(e.message, 'err'); btn.disabled = false; btn.textContent = 'Save'; }
+}
+
+/* ============ quotation document (EN / ID) ============ */
+const TXT = {
+  en: { title: 'Quotation', no: 'No.', date: 'Date', valid: 'Valid until', to: 'To', event: 'Event', venue: 'Venue', when: 'Date',
+    item: 'Item', qty: 'Qty', days: 'Days', rate: 'Rate', total: 'Total', equipment: 'Equipment', services: 'Crew, transport & other',
+    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', day: 'day', days_: 'days', power: 'Total power' },
+  id: { title: 'Penawaran Harga', no: 'No.', date: 'Tanggal', valid: 'Berlaku sampai', to: 'Kepada', event: 'Acara', venue: 'Lokasi', when: 'Tanggal acara',
+    item: 'Uraian', qty: 'Jml', days: 'Hari', rate: 'Harga', total: 'Total', equipment: 'Peralatan', services: 'Kru, transportasi & lainnya',
+    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', day: 'hari', days_: 'hari', power: 'Total daya' }
+};
+function companyHead(st) {
+  return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(st.logo_url)}" alt="" style="height:44px">` : ''}
+    <div><div class="co">${esc(st.company_name || 'Solusi Audio Nusantara')}</div>
+    <div class="small muted" style="line-height:1.5">${[st.company_address, st.company_phone, st.company_email].filter(Boolean).map(esc).join(' · ')}</div></div></div>`;
+}
+function openPrint(html) {
+  const p = $('#print');
+  p.innerHTML = `<div class="bar"><button class="btn pri" onclick="window.print()">Print / save as PDF</button><button class="btn" onclick="closePrint()">Close</button></div>${html}`;
+  p.style.display = 'block';
+}
+function closePrint() { $('#print').style.display = 'none'; $('#print').innerHTML = ''; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#print').style.display === 'block') closePrint(); });
+
+function openQuotation() {
+  const { quote: q, lines } = S.Q, st = S.boot.settings;
+  const lang = q.lang === 'id' ? 'id' : 'en', T = TXT[lang];
+  const c = calcQuote(q, lines);
+  const desc = l => lang === 'id' ? (l.description_id || l.description) : l.description;
+  const row = i => { const l = lines[i], cl = c.lines[i];
+    return `<tr><td>${esc(desc(l))}</td><td class="r">${n(l.qty)}</td><td class="r">${cl.days}</td><td class="r">${fmt(cl.unit)}</td><td class="r">${fmt(cl.total)}</td></tr>`; };
+  const eq = lines.map((l, i) => i).filter(i => lines[i].kind === 'equipment');
+  const sv = lines.map((l, i) => i).filter(i => lines[i].kind !== 'equipment');
+  const head = `<thead><tr><th style="width:52%">${T.item}</th><th class="r" style="width:8%">${T.qty}</th><th class="r" style="width:8%">${T.days}</th><th class="r" style="width:15%">${T.rate}</th><th class="r" style="width:17%">${T.total}</th></tr></thead>`;
+  const validUntil = q.date ? addDays(String(q.date).slice(0, 10), n(st.quote_validity_days) || 14) : '';
+  const terms = lang === 'id' ? st.terms_id : st.terms_en;
+  openPrint(`<div class="doc">
+    ${truthy(q.discount_approved) ? '' : `<div class="wm">${T.draft}</div>`}
+    <div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start">${companyHead(st)}
+      <div style="text-align:right"><h1>${T.title}</h1><div class="small muted">${T.no} ${esc(q.number)}<br>${T.date}: ${fdate(q.date, lang)}${validUntil ? '<br>' + T.valid + ': ' + fdate(validUntil, lang) : ''}</div></div></div>
+    <div class="info"><div><div class="lbl">${T.to}</div>${esc(q.client_name)}${clientLine(q.client_id)}</div>
+      <div><div class="lbl">${T.event}</div>${esc(q.event_name)}${q.venue ? '<br>' + esc(q.venue) : ''}<br>${frange(q.start_date, q.end_date, lang)}</div></div>
+    ${eq.length ? `<div class="lbl" style="margin:6px 0 2px">${T.equipment}</div><table class="t">${head}<tbody>${eq.map(row).join('')}</tbody></table>` : ''}
+    ${sv.length ? `<div class="lbl" style="margin:14px 0 2px">${T.services}</div><table class="t">${head}<tbody>${sv.map(row).join('')}</tbody></table>` : ''}
+    <table class="t" style="margin-top:10px"><tbody>
+      ${c.discount ? `<tr><td style="width:66%"></td><td>${T.subtotal}</td><td class="r">${fmt(c.subtotalClient)}</td></tr>
+      <tr><td></td><td>${T.discount} ${pctStr(c.discountPct)}</td><td class="r">− ${fmt(c.discount)}</td></tr>` : ''}
+      <tr><td style="width:66%"></td><td style="font-weight:700;font-size:13px">${T.grand}</td><td class="r" style="font-weight:700;font-size:13px">Rp ${fmt(c.price)}</td></tr>
+    </tbody></table>
+    ${terms ? `<div class="terms">${esc(terms)}</div>` : ''}
+    <div class="sig"><div>${T.regards}<div class="space"></div>${esc(st.company_name || 'Solusi Audio Nusantara')}</div><div style="text-align:right">${T.approved}<div class="space"></div>${esc(q.client_name)}</div></div>
+  </div>`);
+}
+function clientLine(id) { const c = byId(S.boot.clients, id); if (!c) return ''; const bits = [c.contact, c.phone, c.email].filter(Boolean); return bits.length ? '<br><span class="small muted">' + bits.map(esc).join(' · ') + '</span>' : ''; }
+
+function csvCell(v) { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function exportQuote() {
+  const { quote: q, lines } = S.Q, c = calcQuote(q, lines), a = isAdmin();
+  const rows = [['Quote no', q.number], ['Client', q.client_name], ['Event', q.event_name], ['Venue', q.venue],
+    ['Start', q.start_date], ['End', q.end_date], ['Event days', c.eventDays], ['Crew days', c.crewDays], ['Segment', segName(q.segment_id)],
+    ['Subtotal (client)', c.subtotalClient], ['Discount', c.discount], ['Client price', c.price]];
+  if (a) rows.push(['Crew cost', c.costMan], ['Per-event & vendor cost', c.costEvent], ['Subcon equipment rent', c.costSubcon], ['Equipment lease cost', c.costLease], ['Total cost', c.totalCost], ['Profit', c.profit]);
+  rows.push([], ['Kind', 'Item', 'Qty', 'Days', 'Client rate', 'Client total'].concat(a ? ['Own qty', 'Subcon qty', 'Vendor', 'Cost total'] : []));
+  lines.forEach((l, i) => {
+    const cl = c.lines[i];
+    const costTotal = l.kind === 'equipment' ? n(l.own_qty) * n(l.lease_day) * c.eventDays + n(l.subcon_qty) * n(l.subcon_cost) * c.eventDays : n(l.qty) * n(l.cost) * (l.basis === 'day' ? c.crewDays : 1);
+    rows.push([l.kind, l.description, n(l.qty), cl.days, cl.unit, cl.total].concat(a ? [l.kind === 'equipment' ? n(l.own_qty) : '', l.kind === 'equipment' ? n(l.subcon_qty) : '', vendorName(l.vendor_id), costTotal] : []));
+  });
+  const blob = new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob), aEl = document.createElement('a');
+  aEl.href = url; aEl.download = (q.number || 'quote') + '.csv'; document.body.appendChild(aEl); aEl.click(); aEl.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ============ delivery order ============ */
+async function viewDO(quoteId) {
+  const main = $('#main');
+  main.innerHTML = '<div class="loading">Loading delivery order…</div>';
+  try { S.D = await api('getDO', { quote_id: quoteId }); } catch (e) { main.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+  renderDO();
+}
+function renderDO() {
+  const D = S.D, q = D.quote, main = $('#main');
+  if (!D.do) {
+    main.innerHTML = `<div><a href="#/quote/${esc(q.id)}">← ${esc(q.number)}</a></div><div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:620px">
+      <h1>Delivery order</h1><p style="margin:0">${esc(q.client_name)} · ${esc(q.event_name)} · ${frange(q.start_date, q.end_date)}</p>
+      ${q.status === 'Won' ? `<p class="muted" style="margin:0">This picks free units for every own item on the quote and adds a row for each subcon unit. You can change units afterwards.</p>
+      <div><button class="btn pri" data-a="mkdo">Make delivery order</button></div>` : '<div class="warn">Mark the quote as Won first.</div>'}</div>`;
+    main.onclick = async e => { const b = e.target.closest('[data-a="mkdo"]'); if (!b) return; b.disabled = true;
+      try { S.D = await api('createDO', { quote_id: q.id }); S.boot.deliveryOrders.push({ id: S.D.do.id, quote_id: q.id, number: S.D.do.number, status: S.D.do.status }); renderDO(); toast('Delivery order ' + S.D.do.number + ' made'); }
+      catch (err) { b.disabled = false; toast(err.message, 'err'); } };
+    return;
+  }
+  const d = D.do, vendors = D.vendors || S.boot.vendors;
+  const unitsOf = id => D.units.filter(u => u.equipment_id === id);
+  const counts = {}; D.lines.forEach(l => { if (l.unit_id) counts[l.unit_id] = (counts[l.unit_id] || 0) + 1; });
+  const missing = D.lines.filter(l => l.source === 'Own' && !l.unit_id).length;
+  main.innerHTML = `<div><a href="#/quote/${esc(q.id)}">← ${esc(q.number)}</a></div>
+  <div class="row between"><div><div class="small muted">${esc(d.number)}</div><h1>Delivery order · ${esc(q.client_name)}</h1></div>
+    <div class="row"><button class="btn pri" data-a="savedo">Save</button><button class="btn" data-a="printdo">Print</button></div></div>
+  <section class="card"><div class="grid">
+    <div class="fld">Event<span style="color:var(--ink);font-size:14px">${esc(q.event_name)}${q.venue ? ' · ' + esc(q.venue) : ''}<br>${frange(q.start_date, q.end_date)}</span></div>
+    <label class="fld">Load-in<input type="datetime-local" data-d="loadin" value="${esc(String(d.loadin).slice(0, 16))}"></label>
+    <label class="fld">Return due<input type="date" data-d="return_due" value="${esc(d.return_due)}"></label>
+    <label class="fld">Status<select data-d="status">${['Prepared', 'Out', 'Returned'].map(s => `<option ${s === d.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+  </div><label class="fld" style="margin-top:12px">Notes (printed)<textarea data-d="notes" rows="2">${esc(d.notes)}</textarea></label></section>
+  ${missing ? `<div class="warn">${missing} own unit${missing > 1 ? 's have' : ' has'} no unit picked: not enough free units registered. Pick one, or register more under Units &amp; serials.</div>` : ''}
+  <section class="card tw" style="padding:0"><table class="t"><thead><tr><th>#</th><th>Item</th><th style="min-width:210px">Unit / asset tag</th><th style="min-width:150px">Serial no.</th><th>Source</th><th>Out</th><th>Back</th><th style="min-width:160px">Condition on return</th></tr></thead><tbody>
+  ${D.lines.map((l, i) => {
+    const own = l.source === 'Own';
+    const clash = l.unit_id && (counts[l.unit_id] > 1 || D.busy[l.unit_id]);
+    const unitSel = own ? `<select data-i="${i}" data-k="unit_id" aria-label="Unit for ${esc(l.description)}"><option value="">— pick unit —</option>${unitsOf(l.equipment_id).map(u =>
+      `<option value="${esc(u.id)}" ${u.id === l.unit_id ? 'selected' : ''}>${esc(u.id)}${u.serial ? ' · ' + esc(u.serial) : ''}${u.status !== 'Available' ? ' (' + esc(u.status) + ')' : ''}${D.busy[u.id] ? ' (on ' + esc(D.busy[u.id]) + ')' : ''}</option>`).join('')}</select>
+      ${clash ? `<div class="small" style="color:#B91C1C">${counts[l.unit_id] > 1 ? 'Picked twice on this DO.' : 'Also on ' + esc(D.busy[l.unit_id]) + '.'}</div>` : ''}` : `<select data-i="${i}" data-k="vendor_id" aria-label="Vendor"><option value="">— vendor —</option>${vendors.map(v => `<option value="${esc(v.id)}" ${v.id === l.vendor_id ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`;
+    return `<tr><td>${i + 1}</td><td>${esc(l.description)}</td><td>${unitSel}</td>
+      <td>${own ? `<span id="ser-${i}">${esc(l.serial) || '<span class="muted">—</span>'}</span>` : `<input data-i="${i}" data-k="serial" value="${esc(l.serial)}" placeholder="fill on arrival" aria-label="Serial">`}</td>
+      <td>${own ? 'Own' : '<span class="chip warn">Subcon</span>'}</td>
+      <td><input type="checkbox" style="width:18px;height:18px" data-i="${i}" data-k="out_ok" ${truthy(l.out_ok) ? 'checked' : ''} aria-label="Checked out"></td>
+      <td><input type="checkbox" style="width:18px;height:18px" data-i="${i}" data-k="back_ok" ${truthy(l.back_ok) ? 'checked' : ''} aria-label="Checked back in"></td>
+      <td><input data-i="${i}" data-k="condition_back" value="${esc(l.condition_back)}" placeholder="e.g. Good, grille dent" aria-label="Condition on return"></td></tr>`;
+  }).join('')}</tbody></table></section>
+  <p class="small muted" style="margin:0">A condition typed on a unit that is checked back in is copied to the unit register when you save.</p>`;
+  main.oninput = main.onchange = e => {
+    const t = e.target;
+    if (t.dataset.d) { D.do[t.dataset.d] = t.value; S.dirty = true; return; }
+    if (t.dataset.i == null) return;
+    const l = D.lines[+t.dataset.i], k = t.dataset.k;
+    l[k] = t.type === 'checkbox' ? (t.checked ? 'TRUE' : 'FALSE') : t.value;
+    S.dirty = true;
+    if (k === 'unit_id' && e.type === 'change') { const u = byId(D.units, t.value); l.serial = u ? u.serial : ''; renderDO(); }
+  };
+  main.onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'printdo') { if (S.dirty) { toast('Save first.'); return; } return printDO(); }
+    if (b.dataset.a === 'savedo') {
+      b.disabled = true;
+      try { S.D = await api('saveDO', { do: D.do, lines: D.lines }); S.dirty = false; const x = byId(S.boot.deliveryOrders, S.D.do.id); if (x) x.status = S.D.do.status; renderDO(); toast('Saved'); }
+      catch (err) { b.disabled = false; toast(err.message, 'err'); }
+    }
+  };
+}
+function printDO() {
+  const D = S.D, q = D.quote, d = D.do, st = S.boot.settings, vendors = D.vendors || S.boot.vendors;
+  const vn = id => (byId(vendors, id) || {}).name || 'Subcon';
+  const lt = String(d.loadin || '').replace('T', ' ');
+  openPrint(`<div class="doc">
+    <div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start">${companyHead(st)}
+      <div style="text-align:right"><h1>Delivery Order</h1><div class="small muted">${esc(d.number)} · ref. ${esc(q.number)}<br>${fdate(d.date)}</div></div></div>
+    <div class="info three"><div><div class="lbl">Client</div>${esc(q.client_name)}</div>
+      <div><div class="lbl">Venue · load-in</div>${esc(q.venue || q.event_name)}<br>${lt ? fdate(lt.slice(0, 10)) + ' ' + esc(lt.slice(11, 16)) : ''}</div>
+      <div><div class="lbl">Return due</div>${fdate(d.return_due)}</div></div>
+    <table class="t"><thead><tr><th style="width:5%">#</th><th style="width:27%">Item</th><th style="width:17%">Asset tag</th><th style="width:21%">Serial no.</th><th style="width:14%">Source</th><th style="width:8%">Out</th><th style="width:8%">Back</th></tr></thead><tbody>
+    ${D.lines.map((l, i) => `<tr${l.source === 'Subcon' ? ' style="background:#FFF7ED"' : ''}><td>${i + 1}</td><td>${esc(l.description)}</td><td>${esc(l.unit_id) || (l.source === 'Own' ? '________' : '')}</td><td>${esc(l.serial) || '________'}</td><td>${l.source === 'Own' ? 'Own' : esc(vn(l.vendor_id))}</td><td>${truthy(l.out_ok) ? '☑' : '☐'}</td><td>${truthy(l.back_ok) ? '☑' : '☐'}</td></tr>`).join('')}
+    </tbody></table>
+    ${d.notes ? `<div class="terms">${esc(d.notes)}</div>` : ''}
+    <div class="sig"><div>Prepared by<div class="space"></div>Warehouse</div><div>Driver<div class="space"></div>&nbsp;</div><div>Received by<div class="space"></div>Client / venue</div></div>
+  </div>`);
+}
+
+/* ============ generic master-data tables ============ */
+const SCHEMAS = {
+  Equipment: { title: 'Equipment catalog', src: 'equipment', admin: true, help: 'Client rate / day = buying price × rate % (blank = category default), rounded up to “Round to”. A fixed rate overrides that. Lease / day = buying price × lease % from Settings, unless you type a fixed lease.',
+    cols: [{ k: 'category', l: 'Category', t: 'select', opts: () => S.boot.categories.map(c => [c.name, c.name]) }, { k: 'brand', l: 'Brand' }, { k: 'type', l: 'Model' },
+      { k: 'description', l: 'Description', w: 190 }, { k: 'buying_price', l: 'Buying price', t: 'num' }, { k: 'watt', l: 'Watt', t: 'num' },
+      { k: 'rate_pct', l: 'Rate %', t: 'pct', ph: 'cat.' }, { k: 'rounding', l: 'Round to', t: 'num', ph: 'cat.' }, { k: 'rate_override', l: 'Fixed rate', t: 'num' },
+      { k: 'lease_day_override', l: 'Fixed lease/day', t: 'num' }, { k: 'subcon_cost_day', l: 'Subcon cost/day', t: 'num' },
+      { k: '_rate', l: 'Client rate/day', t: 'calc', f: r => fmt(eqRate(r)) }, { k: '_lease', l: 'Lease/day', t: 'calc', f: r => fmt(eqLease(r)) },
+      { k: '_units', l: 'Units', t: 'calc', f: r => r.id ? `<a href="#/units" data-unitfilter="${esc(r.id)}">${(S.boot.units || []).filter(u => u.equipment_id === r.id).length}</a>` : '' },
+      { k: 'active', l: 'Active', t: 'bool' }, { k: 'notes', l: 'Notes' }] },
+  Categories: { title: 'Categories', src: 'categories', admin: true, help: 'Default rate % and rounding for equipment in each category. A model can override both.',
+    cols: [{ k: 'name', l: 'Name', w: 200 }, { k: 'default_rate_pct', l: 'Default rate %', t: 'pct' }, { k: 'default_rounding', l: 'Round up to', t: 'num' }] },
+  Services: { title: 'Crew & services', src: 'services', admin: true, help: '“day” lines are multiplied by crew days; “event” lines are charged once per quote.',
+    cols: [{ k: 'name', l: 'Name (EN)', w: 220 }, { k: 'name_id', l: 'Name (ID)', w: 220 }, { k: 'basis', l: 'Basis', t: 'select', opts: () => [['day', 'per crew day'], ['event', 'per event']] },
+      { k: 'client_rate', l: 'Client rate', t: 'num' }, { k: 'cost_rate', l: 'Cost', t: 'num' }, { k: 'active', l: 'Active', t: 'bool' }] },
+  VendorServices: { title: 'Vendor services', src: 'vendorServices', admin: true, help: 'Things you rent in and charge on: rigging, genset, subcon operator. Charged per event.',
+    cols: [{ k: 'vendor_id', l: 'Vendor', t: 'select', opts: () => [['', '—']].concat(S.boot.vendors.map(v => [v.id, v.name])) }, { k: 'name', l: 'Name (EN)', w: 200 }, { k: 'name_id', l: 'Name (ID)', w: 200 },
+      { k: 'unit', l: 'Unit' }, { k: 'cost', l: 'Cost', t: 'num' }, { k: 'client_price', l: 'Client price', t: 'num' }, { k: 'active', l: 'Active', t: 'bool' }] },
+  Vendors: { title: 'Vendors & subcon', src: 'vendors', admin: true,
+    cols: [{ k: 'name', l: 'Name', w: 200 }, { k: 'contact', l: 'Contact' }, { k: 'phone', l: 'Phone' }, { k: 'notes', l: 'Notes', w: 240 }] },
+  Clients: { title: 'Clients', src: 'clients', admin: false,
+    cols: [{ k: 'name', l: 'Name', w: 200 }, { k: 'contact', l: 'Contact person' }, { k: 'phone', l: 'Phone' }, { k: 'email', l: 'Email' },
+      { k: 'segment_id', l: 'Segment', t: 'select', opts: () => [['', '—']].concat(S.boot.segments.map(s => [s.id, s.name])) }, { k: 'notes', l: 'Notes', w: 220 }] },
+  Segments: { title: 'Segments', src: 'segments', admin: true, help: 'Picking a segment on a quote fills in its discount and margin up. Sales can go up to the segment discount without approval.',
+    cols: [{ k: 'name', l: 'Name', w: 180 }, { k: 'discount_pct', l: 'Discount %', t: 'pct' }, { k: 'margin_pct', l: 'Margin up %', t: 'pct' }, { k: 'note', l: 'Note shown on the quote', w: 360 }] },
+  Users: { title: 'Users', src: 'users', admin: true, key: 'email', help: 'Only these Google accounts can sign in. Admin sees costs and profit; Sales sees client prices only.',
+    cols: [{ k: 'email', l: 'Google email', w: 240 }, { k: 'name', l: 'Name', w: 180 }, { k: 'role', l: 'Role', t: 'select', opts: () => [['Admin', 'Admin'], ['Sales', 'Sales']] }, { k: 'active', l: 'Active', t: 'bool' }] },
+  Units: { title: 'Units & serials', src: 'units', admin: true,
+    cols: [{ k: 'id', l: 'Asset tag', w: 120 }, { k: 'equipment_id', l: 'Model', t: 'select', opts: () => [['', '—']].concat(S.boot.equipment.map(e => [e.id, eqName(e)])) },
+      { k: 'serial', l: 'Serial no.', w: 150 }, { k: 'owner', l: 'Owner' }, { k: 'condition', l: 'Condition' },
+      { k: 'status', l: 'Status', t: 'select', opts: () => [['Available', 'Available'], ['Maintenance', 'Maintenance'], ['Retired', 'Retired']] }, { k: 'notes', l: 'Notes', w: 180 }] }
+};
+function viewTable(name, extra) {
+  const sc = SCHEMAS[name], main = $('#main');
+  if (!sc) { main.innerHTML = '<div class="card">Unknown page.</div>'; return; }
+  if (sc.admin && !isAdmin()) { main.innerHTML = '<div class="card">Only an Admin can open this page.</div>'; return; }
+  S.T = { name, sc, rows: clone(S.boot[sc.src] || []), del: [], q: '', filter: (extra && extra.filter) || null, isNew: new Set() };
+  S.T.rows.forEach(r => { r._k = uid('R'); });
+  drawTable(extra);
+}
+function drawTable(extra) {
+  const T = S.T, sc = T.sc, main = $('#main'), key = sc.key || 'id';
+  const canDel = isAdmin();
+  main.innerHTML = `<div class="row between"><h1>${esc(sc.title)}</h1>
+    <div class="row"><input id="tq" placeholder="Search" value="${esc(T.q)}" aria-label="Search rows" style="width:220px"><button class="btn" data-a="add">+ Add row</button><button class="btn pri" data-a="savetbl">Save changes</button></div></div>
+    ${sc.help ? `<div class="note">${esc(sc.help)}</div>` : ''}
+    ${extra && extra.top ? extra.top : ''}
+    <div class="card tw" style="padding:0"><table class="t edit-t"><thead><tr>${sc.cols.map(c => `<th${c.t === 'num' || c.t === 'pct' || c.t === 'calc' ? ' class="r"' : ''}>${esc(c.l)}</th>`).join('')}${canDel ? '<th></th>' : ''}</tr></thead><tbody id="trows"></tbody></table></div>`;
+  const cell = (r, c) => {
+    const v = r[c.k] == null ? '' : r[c.k];
+    if (c.t === 'calc') return `<td class="r small" id="c-${r._k}-${c.k}">${c.f(r)}</td>`;
+    if (c.t === 'bool') return `<td><input type="checkbox" style="width:18px;height:18px;min-width:0" data-r="${r._k}" data-k="${c.k}" ${truthy(v) ? 'checked' : ''} aria-label="${esc(c.l)}"></td>`;
+    if (c.t === 'select') { const o = c.opts(); return `<td><select data-r="${r._k}" data-k="${c.k}" aria-label="${esc(c.l)}">${o.some(x => x[0] === v) ? '' : `<option value="${esc(v)}" selected>${esc(v) || '—'}</option>`}${o.map(x => `<option value="${esc(x[0])}" ${x[0] === v ? 'selected' : ''}>${esc(x[1])}</option>`).join('')}</select></td>`; }
+    const locked = (c.k === key && r[key] && !T.isNew.has(r._k) && key !== 'id') || (c.k === 'id' && r.id && !T.isNew.has(r._k));
+    const val = c.t === 'pct' ? (v === '' ? '' : pctVal(v)) : v;
+    return `<td><input ${c.t === 'num' || c.t === 'pct' ? 'type="number" class="num" step="any"' : ''} data-r="${r._k}" data-k="${c.k}" ${c.t === 'pct' ? 'data-pct' : ''} value="${esc(val)}" ${c.ph ? `placeholder="${esc(c.ph)}"` : ''} style="${c.w ? 'min-width:' + c.w + 'px' : ''}" ${locked ? 'readonly title="Saved keys cannot be changed"' : ''} aria-label="${esc(c.l)}"></td>`;
+  };
+  const draw = () => {
+    const s = T.q.toLowerCase();
+    const rows = T.rows.filter(r => (!T.filter || T.filter(r)) && (!s || sc.cols.some(c => c.t !== 'calc' && String(r[c.k] == null ? '' : r[c.k]).toLowerCase().includes(s)) ||
+      (sc.src === 'units' && s && eqName(byId(S.boot.equipment, r.equipment_id) || {}).toLowerCase().includes(s))));
+    $('#trows').innerHTML = rows.length ? rows.map(r => `<tr>${sc.cols.map(c => cell(r, c)).join('')}${canDel ? `<td><button class="btn link danger" data-a="delrow" data-r="${r._k}" aria-label="Delete row">×</button></td>` : ''}</tr>`).join('')
+      : `<tr><td colspan="${sc.cols.length + 1}" class="muted" style="padding:20px">No rows.</td></tr>`;
+  };
+  draw();
+  T.redraw = draw;
+  $('#tq').oninput = e => { T.q = e.target.value; draw(); };
+  main.oninput = main.onchange = e => {
+    const t = e.target; if (!t.dataset.r || !t.dataset.k) return;
+    const r = T.rows.find(x => x._k === t.dataset.r); if (!r) return;
+    const k = t.dataset.k;
+    r[k] = t.type === 'checkbox' ? (t.checked ? 'TRUE' : 'FALSE') : t.hasAttribute('data-pct') ? (t.value === '' ? '' : n(t.value) / 100) : t.value;
+    r._dirty = true; S.dirty = true;
+    sc.cols.filter(c => c.t === 'calc').forEach(c => { const el = $(`#c-${r._k}-${c.k}`); if (el) el.innerHTML = c.f(r); });
+  };
+  main.onclick = async e => {
+    const uf = e.target.closest('[data-unitfilter]'); if (uf) { S.unitFilter = uf.dataset.unitfilter; return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'add') {
+      const r = { _k: uid('R'), _dirty: true };
+      sc.cols.forEach(c => { if (c.t === 'bool') r[c.k] = 'TRUE'; });
+      if (sc.src === 'units') { r.status = 'Available'; r.condition = 'Good'; if (S.unitFilter) r.equipment_id = S.unitFilter; }
+      if (sc.src === 'users') r.role = 'Sales';
+      T.rows.unshift(r); T.isNew.add(r._k); T.q = ''; $('#tq').value = ''; S.dirty = true; draw();
+      const first = $('#trows input:not([type=checkbox]), #trows select'); if (first) first.focus();
+    }
+    if (a === 'delrow') {
+      const r = T.rows.find(x => x._k === b.dataset.r); if (!r) return;
+      if (r[key] && !T.isNew.has(r._k)) {
+        if (!confirm('Delete this row when you save? Quotes that already use it keep their saved prices.')) return;
+        T.del.push(r[key]);
+      }
+      T.rows = T.rows.filter(x => x !== r); S.dirty = true; draw();
+    }
+    if (a === 'savetbl') return saveTableNow(b);
+    if (extra && extra.onclick) extra.onclick(e, b);
+  };
+}
+async function saveTableNow(btn) {
+  const T = S.T, sc = T.sc, key = sc.key || 'id';
+  const changed = T.rows.filter(r => r._dirty).map(r => { const o = {}; Object.keys(r).forEach(k => { if (k[0] !== '_') o[k] = r[k]; }); return o; });
+  if (sc.src === 'users' && changed.some(r => !/^\S+@\S+\.\S+$/.test(String(r.email || '').trim()))) { toast('Every user needs a valid Google email.', 'err'); return; }
+  if (!changed.length && !T.del.length) { toast('Nothing to save.'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await api('saveTable', { table: T.name, rows: changed, deleteIds: T.del });
+    S.dirty = false;
+    if (T.name === 'Clients') S.boot.clients = r.rows; else await reboot();
+    toast('Saved');
+    route();
+  } catch (e) { toast(e.message, 'err'); btn.disabled = false; btn.textContent = 'Save changes'; }
+}
+
+/* ============ units & serials ============ */
+function viewUnits() {
+  if (!isAdmin()) { $('#main').innerHTML = '<div class="card">Only an Admin can open this page.</div>'; return; }
+  const f = S.unitFilter || '';
+  const eqOpts = S.boot.equipment.slice().sort((a, b) => eqName(a).localeCompare(eqName(b)));
+  const top = `<div class="card"><div class="row" style="align-items:flex-end">
+    <label class="fld">Show model<select id="uf"><option value="">All models</option>${eqOpts.map(e => `<option value="${esc(e.id)}" ${e.id === f ? 'selected' : ''}>${esc(eqName(e))} (${S.boot.units.filter(u => u.equipment_id === e.id).length})</option>`).join('')}</select></label>
+    <span style="flex:1"></span>
+    <label class="fld">Add units of<select id="au_eq">${eqOpts.map(e => `<option value="${esc(e.id)}" ${e.id === f ? 'selected' : ''}>${esc(eqName(e))}</option>`).join('')}</select></label>
+    <label class="fld">How many<input id="au_n" type="number" min="1" value="1" style="width:80px"></label>
+    <label class="fld">Tag prefix<input id="au_p" placeholder="e.g. SAN-LA" style="width:120px"></label>
+    <label class="fld">Start no.<input id="au_s" type="number" min="1" value="1" style="width:80px"></label>
+    <label class="fld">Owner<input id="au_o" placeholder="e.g. Lessor" style="width:130px"></label>
+    <button class="btn" data-a="addunits">Add units</button></div>
+    <div class="small muted" style="margin-top:8px">Only units with status Available count as stock. Type the serial numbers in the table after adding.</div></div>`;
+  viewTable('Units', { top, filter: f ? (r => r.equipment_id === f || !r.equipment_id) : null,
+    onclick: async (e, b) => {
+      if (b.dataset.a !== 'addunits') return;
+      if (S.dirty && !confirm('Unsaved edits in the table will be lost. Continue?')) return;
+      const p = $('#au_p').value.trim(); if (!p) { toast('Enter a tag prefix, e.g. SAN-LA.', 'err'); return; }
+      b.disabled = true;
+      try { const r = await api('addUnits', { equipment_id: $('#au_eq').value, count: $('#au_n').value, prefix: p, start: $('#au_s').value, owner: $('#au_o').value });
+        S.boot.units = r.rows; S.dirty = false; S.unitFilter = $('#au_eq').value; viewUnits(); toast('Units added'); }
+      catch (err) { b.disabled = false; toast(err.message, 'err'); }
+    } });
+  $('#uf').onchange = e => { if (S.dirty && !confirm('Unsaved edits will be lost. Continue?')) { e.target.value = f; return; } S.dirty = false; S.unitFilter = e.target.value; viewUnits(); };
+}
+
+/* ============ settings ============ */
+const SETTINGS_FIELDS = [
+  ['company_name', 'Company name'], ['company_address', 'Address'], ['company_phone', 'Phone'], ['company_email', 'Email'],
+  ['logo_url', 'Logo image URL (optional)'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
+  ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
+  ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
+function viewSettings() {
+  if (!isAdmin()) { $('#main').innerHTML = '<div class="card">Only an Admin can open this page.</div>'; return; }
+  const st = S.boot.settings, main = $('#main');
+  main.innerHTML = `<div class="row between"><h1>Settings</h1><button class="btn pri" data-a="saveset">Save settings</button></div>
+  <section class="card" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
+  ${SETTINGS_FIELDS.map(([k, l, t]) => `<label class="fld" ${t === 'area' ? 'style="grid-column:1/-1"' : ''}>${esc(l)}${
+    t === 'area' ? `<textarea data-s="${k}" rows="5">${esc(st[k])}</textarea>` :
+    t === 'lang' ? `<select data-s="${k}"><option value="en" ${st[k] !== 'id' ? 'selected' : ''}>English</option><option value="id" ${st[k] === 'id' ? 'selected' : ''}>Indonesian</option></select>` :
+    `<input data-s="${k}" ${t === 'pct' ? 'type="number" step="0.01" data-pct' : t === 'num' ? 'type="number"' : ''} value="${esc(t === 'pct' ? pctVal(st[k]) : st[k])}">`}</label>`).join('')}
+  </section>
+  <p class="small muted" style="margin:0">Lease cost example: 0.8% means a unit bought for 80,000,000 costs 640,000 per rental day in the profit figure.</p>`;
+  main.oninput = () => { S.dirty = true; };
+  main.onclick = async e => {
+    const b = e.target.closest('[data-a="saveset"]'); if (!b) return;
+    const rows = $$('[data-s]').map(el => ({ key: el.dataset.s, value: el.hasAttribute('data-pct') ? String(n(el.value) / 100) : el.value }));
+    b.disabled = true;
+    try { await api('saveTable', { table: 'Settings', rows }); S.dirty = false; await reboot(); route(); toast('Settings saved'); }
+    catch (err) { b.disabled = false; toast(err.message, 'err'); }
+  };
+}
+</script>
+</body>
+</html>
