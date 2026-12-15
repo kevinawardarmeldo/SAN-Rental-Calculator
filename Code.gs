@@ -28,9 +28,10 @@ const TABLES = {
   Quotes: ['id', 'number', 'date', 'client_id', 'client_name', 'event_name', 'venue', 'start_date', 'end_date',
     'event_days', 'crew_days', 'segment_id', 'margin_pct', 'discount_pct', 'discount_approved', 'lang', 'status',
     'notes', 'created_by', 'updated_by', 'updated_at', 'subtotal_client', 'discount_amount', 'client_price',
-    'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services'],
+    'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services', 'sections', 'ppn_on', 'ppn_rate', 'ppn_dpp',
+    'ppn_amount', 'grand_total'],
   QuoteLines: ['id', 'quote_id', 'sort', 'kind', 'ref_id', 'description', 'description_id', 'basis', 'qty', 'rate',
-    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct'],
+    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct', 'section_id'],
   DeliveryOrders: ['id', 'quote_id', 'number', 'date', 'loadin', 'return_due', 'status', 'notes', 'updated_at'],
   DOLines: ['id', 'do_id', 'equipment_id', 'description', 'unit_id', 'serial', 'source', 'vendor_id', 'out_ok',
     'back_ok', 'condition_back', 'sort']
@@ -47,6 +48,11 @@ const LINE_COST_KEYS = ['cost', 'subcon_cost', 'lease_day', 'allowance_pct'];
 const SALES_HIDDEN_SETTINGS = ['lease_pct', 'allowance_pct'];
 const DEFAULT_ALLOWANCE = 0.1;
 function defAllow_(set) { return (set.allowance_pct === undefined || set.allowance_pct === '') ? DEFAULT_ALLOWANCE : Math.min(0.9, Math.max(0, num_(set.allowance_pct))); }
+function parseRatio_(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  const m = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s);
+  return m ? (Number(m[2]) ? Number(m[1]) / Number(m[2]) : 0) : num_(s);
+}
 function withAllow_(rate, a) { return Math.round(num_(rate) / (1 - Math.min(0.9, Math.max(0, num_(a))))); }
 
 /* ---------------- HTTP entry points ---------------- */
@@ -259,6 +265,12 @@ function calcQuote(q, lines) {
   r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
+  // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
+  r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
+  r.ppnRate = n(q.ppn_rate); r.dppRatio = n(q.ppn_dpp);
+  r.dpp = r.ppnOn ? Math.round(r.price * r.dppRatio) : 0;
+  r.ppn = r.ppnOn ? Math.round(r.dpp * r.ppnRate) : 0;
+  r.grand = r.price + r.ppn;
   return r;
 }
 
@@ -347,6 +359,26 @@ function saveQuote_(p, user) {
   q.margin_pct = Math.min(0.9, Math.max(0, num_(q.margin_pct)));
   q.discount_pct = Math.min(1, Math.max(0, num_(q.discount_pct)));
   if (q.end_date && q.start_date && String(q.end_date) < String(q.start_date)) q.end_date = q.start_date;
+  // Sections: [{id, name, lot}] as JSON. Quotes from before sections get Equipment + Crew & other.
+  let secs = [];
+  try { secs = JSON.parse(q.sections || '[]'); } catch (e) { secs = []; }
+  if (!Array.isArray(secs) || !secs.length) secs = [
+    { id: 'S1', name: 'Equipment', lot: truthy_(q.lot_equipment) },
+    { id: 'S2', name: 'Crew, transport & other', lot: q.lot_services === '' || q.lot_services === undefined || truthy_(q.lot_services) }];
+  const seen = {};
+  secs = secs.slice(0, 40).map((s, i) => {
+    let id = String(s && s.id || 'S' + (i + 1)).slice(0, 24);
+    if (seen[id]) id = id + '-' + i;
+    seen[id] = 1;
+    return { id: id, name: String(s && s.name !== undefined ? s.name : 'Section ' + (i + 1)).slice(0, 100), lot: !!(s && (s.lot === true || truthy_(s.lot))) };
+  });
+  q.sections = JSON.stringify(secs);
+  // PPN: on/off per quote; the rate and tax base are fixed on the quote when PPN is first switched on.
+  q.ppn_on = truthy_(q.ppn_on) ? 'TRUE' : 'FALSE';
+  if (q.ppn_on === 'TRUE') {
+    q.ppn_rate = old && num_(old.ppn_rate) ? num_(old.ppn_rate) : (set.ppn_rate === undefined || set.ppn_rate === '' ? 0.12 : num_(set.ppn_rate));
+    q.ppn_dpp = old && num_(old.ppn_dpp) ? num_(old.ppn_dpp) : (parseRatio_(set.ppn_dpp) || 11 / 12);
+  } else { q.ppn_rate = old ? old.ppn_rate : ''; q.ppn_dpp = old ? old.ppn_dpp : ''; }
   // Quotation layout: show a section as one "1 lot" price. Crew & other defaults to lot, equipment to itemized.
   q.lot_equipment = truthy_(q.lot_equipment) ? 'TRUE' : 'FALSE';
   q.lot_services = (q.lot_services === '' || q.lot_services === undefined || q.lot_services === null || truthy_(q.lot_services)) ? 'TRUE' : 'FALSE';
@@ -413,8 +445,16 @@ function saveQuote_(p, user) {
       else if (keepOld && num_(l.rate) === withAllow_(o.rate, o.allowance_pct)) { x.rate = num_(o.rate); x.allowance_pct = num_(o.allowance_pct); }
       else { x.rate = num_(l.rate); x.allowance_pct = 0; } // Sales typed a client price: no allowance on top
     }
+    const secIds = secs.map(s => s.id);
+    x.section_id = secIds.indexOf(l.section_id) >= 0 ? l.section_id : (x.kind === 'equipment' ? secIds[0] : (secIds[1] || secIds[0]));
     return x;
   });
+  // Keep lines grouped by section (in section order), then in the order they were sent.
+  const secPos = {};
+  secs.forEach((s, i) => { secPos[s.id] = i; });
+  lines.forEach((x, i) => { x._i = i; });
+  lines.sort((a, b) => (secPos[a.section_id] - secPos[b.section_id]) || (a._i - b._i));
+  lines.forEach((x, i) => { x.sort = i; delete x._i; });
 
   const c = calcQuote(q, lines);
   q.subtotal_client = c.subtotalClient;
@@ -423,6 +463,8 @@ function saveQuote_(p, user) {
   q.total_cost = c.totalCost;
   q.profit = c.profit;
   q.total_watt = c.watt;
+  q.ppn_amount = c.ppn;
+  q.grand_total = c.ppnOn ? c.grand : c.price;
   q.updated_by = user.email;
   q.updated_at = nowIso_();
 
@@ -677,7 +719,7 @@ function SEED_SETTINGS_() {
   return [
     ['company_name', 'Solusi Audio Nusantara'], ['company_address', ''], ['company_phone', ''], ['company_email', ''],
     ['logo_url', ''], ['lease_pct', '0.008'], ['quote_prefix', 'SAN-Q'], ['do_prefix', 'SAN-DO'],
-    ['quote_validity_days', '14'], ['default_lang', 'en'], ['allowance_pct', '0.1'],
+    ['quote_validity_days', '14'], ['default_lang', 'en'], ['allowance_pct', '0.1'], ['ppn_rate', '0.12'], ['ppn_dpp', '11/12'],
     ['terms_en', '1. Prices are in Rupiah.\n2. [Tax note]\n3. [Payment terms, e.g. down payment to lock the date]\n4. The client provides stable power at the stage area unless a genset is quoted.'],
     ['terms_id', '1. Harga dalam Rupiah.\n2. [Catatan pajak]\n3. [Ketentuan pembayaran, mis. DP untuk mengunci tanggal]\n4. Klien menyediakan listrik yang stabil di area panggung, kecuali genset termasuk dalam penawaran.']
   ].map(r => ({ key: r[0], value: r[1] }));

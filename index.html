@@ -55,6 +55,12 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .t .r{text-align:right}
 .t input,.t select{height:32px;font-size:13px;padding:0 8px;width:100%}
 .t input.num{text-align:right}
+table.lines{min-width:800px}
+table.lines th,table.lines td{padding:7px 5px}
+table.lines input.num{min-width:50px;padding:0 6px}
+table.lines input[data-k=rate],table.lines input[data-k=cost]{min-width:86px}
+table.lines .mv{width:74px!important;padding:0 4px}
+table.lines .btn.sm{padding:0 7px}
 .t tr.sub td{border-bottom:1px solid var(--line);background:#FFFBF5;padding-top:4px}
 .edit-t td{padding:4px 5px}.edit-t input,.edit-t select{min-width:70px}
 .warn{background:var(--warn-bg);border:1px solid var(--warn-b);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:12.5px}
@@ -206,6 +212,12 @@ function calcQuote(q, lines) {
   r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
+  // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
+  r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
+  r.ppnRate = n(q.ppn_rate); r.dppRatio = n(q.ppn_dpp);
+  r.dpp = r.ppnOn ? Math.round(r.price * r.dppRatio) : 0;
+  r.ppn = r.ppnOn ? Math.round(r.dpp * r.ppnRate) : 0;
+  r.grand = r.price + r.ppn;
   return r;
 }
 
@@ -355,7 +367,7 @@ function viewQuotes() {
     <div class="card"><div class="small muted">Won jobs in the next 30 days</div><div class="stat">${upcoming}</div></div>
     ${approvals ? `<div class="card"><div class="small muted">Discounts awaiting approval</div><div class="stat" style="color:#B45309">${approvals}</div></div>` : ''}
   </div>
-  <div class="card tw" style="padding:0"><table class="t"><thead><tr><th>Quote no.</th><th>Client · event</th><th>Segment</th><th>Event date</th><th>Lang</th><th class="r">Client price</th><th>Status</th><th></th></tr></thead><tbody id="qrows"></tbody></table></div>`;
+  <div class="card tw" style="padding:0"><table class="t"><thead><tr><th>Quote no.</th><th>Client · event</th><th>Segment</th><th>Event date</th><th>Lang</th><th class="r">Total</th><th>Status</th><th></th></tr></thead><tbody id="qrows"></tbody></table></div>`;
   const draw = () => {
     const s = f.q.toLowerCase();
     const rows = B.quotes.filter(q => (!f.status || q.status === f.status) &&
@@ -366,7 +378,7 @@ function viewQuotes() {
       return `<tr><td><a href="#/quote/${esc(q.id)}">${esc(q.number)}</a></td>
       <td>${esc(q.client_name)}<div class="small muted">${esc(q.event_name)}${q.venue ? ' · ' + esc(q.venue) : ''}</div></td>
       <td>${esc(segName(q.segment_id))}</td><td>${frange(q.start_date, q.end_date)}</td><td>${esc(String(q.lang || 'en').toUpperCase())}</td>
-      <td class="r">${fmt(q.client_price)}</td>
+      <td class="r">${fmt(q.grand_total || q.client_price)}${truthy(q.ppn_on) ? '<div class="small muted">incl. PPN</div>' : ''}</td>
       <td><span class="chip ${esc(q.status)}">${esc(q.status)}</span>${truthy(q.discount_approved) ? '' : ' <span class="chip warn">needs approval</span>'}</td>
       <td style="white-space:nowrap"><a href="#/quote/${esc(q.id)}">Open</a> · <button class="btn link" data-a="copy" data-id="${esc(q.id)}">Copy</button>${q.status === 'Won' ? ` · <a href="#/do/${esc(q.id)}">${hasDo ? 'DO' : 'Make DO'}</a>` : ''}${isAdmin() ? ` · <button class="btn link danger" data-a="del" data-id="${esc(q.id)}">Delete</button>` : ''}</td></tr>`;
     }).join('') : `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${B.quotes.length ? 'No quotes match.' : 'No quotes yet. Start with “New quote”.'}</td></tr>`;
@@ -401,7 +413,8 @@ async function copyQuote(id) {
 function newQuote() {
   return { id: '', number: '', status: 'Draft', lang: S.boot.settings.default_lang === 'id' ? 'id' : 'en', segment_id: '',
     margin_pct: 0, discount_pct: 0, event_days: 1, crew_days: 1, start_date: '', end_date: '', client_id: '', client_name: '',
-    event_name: '', venue: '', notes: '', discount_approved: 'TRUE', lot_equipment: 'FALSE', lot_services: 'TRUE' };
+    event_name: '', venue: '', notes: '', discount_approved: 'TRUE', lot_equipment: 'FALSE', lot_services: 'TRUE',
+    sections: '', ppn_on: 'TRUE', ppn_rate: ppnDefaults().rate, ppn_dpp: ppnDefaults().dpp };
 }
 async function viewQuote(id) {
   const main = $('#main');
@@ -410,9 +423,10 @@ async function viewQuote(id) {
     S.copy = null;
     S.Q.avail = null;
     S.dirty = !!S.Q.lines.length;
+    initSections(S.Q);
   } else {
     main.innerHTML = '<div class="loading">Loading quote…</div>';
-    try { const r = await api('getQuote', { id }); S.Q = { quote: r.quote, lines: r.lines, avail: null }; }
+    try { const r = await api('getQuote', { id }); S.Q = { quote: r.quote, lines: r.lines, avail: null }; initSections(S.Q); }
     catch (e) { main.innerHTML = `<div class="card">${esc(e.message)} <a href="#/quotes">Back to quotes</a></div>`; return; }
   }
   renderEditor();
@@ -425,7 +439,7 @@ async function loadAvail() {
     S.Q.avail = await api('availability', { start: q.start_date, end: q.end_date || q.start_date, excludeId: q.id });
     // Re-split own vs subcon for the new dates.
     S.Q.lines.forEach(l => { if (l.kind === 'equipment') autoSplit(l); });
-    if ($('#eqlines')) drawLines();
+    if ($('#secs')) drawLines();
   } catch (e) { toast('Stock check failed: ' + e.message, 'err'); }
 }
 function freeOf(ref) {
@@ -455,11 +469,11 @@ function stockNote(l) {
 }
 
 function renderEditor() {
-  const { quote: q } = S.Q, B = S.boot, a = isAdmin(), main = $('#main');
+  const { quote: q } = S.Q, B = S.boot, main = $('#main');
   const saved = !!q.id;
   const hasDo = saved && B.deliveryOrders.some(d => d.quote_id === q.id);
   const seg = byId(B.segments, q.segment_id) || {};
-  const cats = [...new Set(B.equipment.filter(e => truthy(e.active)).map(e => e.category))].filter(Boolean);
+  const tx = ppnDefaults();
   main.innerHTML = `
   <div class="row between">
     <div><div class="small muted">${saved ? esc(q.number) : 'New quote'} · <span class="chip ${esc(q.status)}">${esc(q.status)}</span>
@@ -492,6 +506,7 @@ function renderEditor() {
       <label class="fld">Discount %<input type="number" min="0" max="100" step="0.5" data-f="discount_pct" data-pct value="${pctVal(q.discount_pct)}"></label>
       <div class="fld">Quotation language<div class="seg" role="group" aria-label="Quotation language"><button type="button" data-a="lang" data-v="en" class="${q.lang !== 'id' ? 'on' : ''}">EN</button><button type="button" data-a="lang" data-v="id" class="${q.lang === 'id' ? 'on' : ''}">ID</button></div></div>
       <label class="fld">Status<select data-f="status">${['Draft', 'Sent', 'Won', 'Lost', 'Cancelled'].map(s => `<option ${s === q.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      <label class="fld">Tax<span class="row" style="gap:8px;height:36px;color:var(--ink);font-size:14px;flex-wrap:nowrap"><input type="checkbox" data-f="ppn_on" style="width:18px;height:18px;min-width:0" ${truthy(q.ppn_on) ? 'checked' : ''}> Add PPN <span class="small muted" style="white-space:nowrap">${pctStr(n(q.ppn_rate) || tx.rate)} × DPP ${ratioStr(n(q.ppn_dpp) || tx.dpp)}</span></span></label>
     </div>
     <div id="segnote">${seg.note ? `<div class="note" style="margin-top:12px">${esc(seg.note)}</div>` : ''}</div>
     <div id="newclient"></div>
@@ -500,27 +515,8 @@ function renderEditor() {
 
   <div class="ed">
     <div class="left">
-      <section class="card">
-        <div class="row between" style="margin-bottom:10px"><h2>Equipment <span class="small muted" style="font-family:Inter;font-weight:400">rate × event days</span></h2>
-          <label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" data-f="lot_equipment" style="width:18px;height:18px" ${lotOn(q, 'lot_equipment') ? 'checked' : ''}> Show as 1 lot on quotation</label></div>
-        <div class="row" style="margin-bottom:10px">
-          <div class="picker"><input id="eqq" placeholder="Search equipment to add (brand, model, type)" style="width:100%" autocomplete="off" aria-label="Search equipment"><div class="res" id="eqres" hidden></div></div>
-          <select id="eqcat" aria-label="Category"><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
-        </div>
-        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:76px" class="r">Qty</th><th style="width:150px">Own / subcon</th><th class="r" style="width:120px">Rate / day</th>${a ? '<th class="r" style="width:96px">Lease / day</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
-        <tbody id="eqlines"></tbody></table></div>
-      </section>
-      <section class="card">
-        <div class="row between" style="margin-bottom:10px"><h2>Crew, transport &amp; other</h2>
-          <label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" data-f="lot_services" style="width:18px;height:18px" ${lotOn(q, 'lot_services') ? 'checked' : ''}> Show as 1 lot on quotation</label></div>
-        <div class="row" style="margin-bottom:10px">
-          <select id="addsv" aria-label="Add crew or service"><option value="">+ Crew / service…</option>${B.services.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${fmt(s.client_rate)} / ${s.basis === 'day' ? 'day' : 'event'})</option>`).join('')}</select>
-          <select id="addvs" aria-label="Add vendor service"><option value="">+ Vendor service…</option>${B.vendorServices.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.vendor_id ? ' · ' + esc(vendorName(s.vendor_id)) : ''} (${fmt(s.client_price)})</option>`).join('')}</select>
-          <button class="btn sm" data-a="custom">+ Custom line</button>
-        </div>
-        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:96px">Basis</th><th class="r" style="width:76px">Qty</th><th class="r" style="width:120px">Rate</th>${a ? '<th class="r" style="width:110px">Cost</th><th class="r" style="width:84px" title="Allowance for tax &amp; incidentals, added to the client rate and counted as cost">Allow. %</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
-        <tbody id="svlines"></tbody></table></div>
-      </section>
+      <div id="secs" style="display:flex;flex-direction:column;gap:16px"></div>
+      <div><button class="btn" data-a="addsec">+ Add section</button></div>
     </div>
     <aside class="card" id="summary"></aside>
   </div>`;
@@ -528,26 +524,44 @@ function renderEditor() {
   bindEditor();
 }
 
-/* Quotation layout switches. Blank (quotes made before this option) means: crew & other as lot, equipment itemized. */
+/* ---------- sections ---------- */
+/* Quotation layout switches for quotes made before sections existed. Blank means: crew & other as lot, equipment itemized. */
+function lotOn(q, k) { const v = q[k]; if (v === '' || v == null) return k === 'lot_services'; return truthy(v); }
 /* Allowance (tax & incidentals). Admin lines carry it; Sales already receives rates with it folded in. */
 function defAllow() { if (!isAdmin()) return 0; const v = S.boot.settings.allowance_pct; return (v === undefined || v === '') ? 0.1 : n(v); }
-function lotOn(q, k) { const v = q[k]; if (v === '' || v == null) return k === 'lot_services'; return truthy(v); }
-function lineIdx(kindFilter) { return S.Q.lines.map((l, i) => i).filter(i => kindFilter(S.Q.lines[i])); }
-function drawLines() {
-  const a = isAdmin(), L = S.Q.lines;
+function parseRatio(v) { const s = String(v == null ? '' : v).trim(); const m = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s); return m ? (+m[2] ? +m[1] / +m[2] : 0) : n(s); }
+function ratioStr(r) { return Math.abs(n(r) - 11 / 12) < 1e-6 ? '11/12' : pctStr(r); }
+function ppnDefaults() { const st = S.boot.settings; return { rate: (st.ppn_rate === undefined || st.ppn_rate === '') ? 0.12 : n(st.ppn_rate), dpp: parseRatio(st.ppn_dpp) || 11 / 12 }; }
+function newSecId() { return 'S' + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 1296).toString(36).toUpperCase(); }
+function initSections(Q) {
+  const q = Q.quote; let secs = [];
+  try { secs = JSON.parse(q.sections || '[]'); } catch (e) { secs = []; }
+  if (!Array.isArray(secs) || !secs.length) secs = [{ id: 'S1', name: 'Equipment', lot: lotOn(q, 'lot_equipment') }, { id: 'S2', name: 'Crew, transport & other', lot: lotOn(q, 'lot_services') }];
+  secs = secs.map(s => ({ id: String(s.id), name: String(s.name == null ? '' : s.name), lot: s.lot === true || truthy(s.lot) }));
+  const ids = new Set(secs.map(s => s.id));
+  Q.lines.forEach(l => { if (!ids.has(l.section_id)) l.section_id = l.kind === 'equipment' ? secs[0].id : (secs[1] || secs[0]).id; });
+  Q.sections = secs;
+  regroup(Q);
+  q.sections = JSON.stringify(secs);
+}
+function regroup(Q = S.Q) { Q.lines = Q.sections.flatMap(s => Q.lines.filter(l => l.section_id === s.id)); }
+function syncSections() { S.Q.quote.sections = JSON.stringify(S.Q.sections); }
+
+function lineRow(i, k, count, a, cols) {
+  const l = S.Q.lines[i], secs = S.Q.sections;
   const vendorOpts = sel => `<option value="">— vendor —</option>` + S.boot.vendors.map(v => `<option value="${esc(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
-  const eq = lineIdx(l => l.kind === 'equipment');
-  $('#eqlines').innerHTML = eq.length ? eq.map(i => {
-    const l = L[i];
+  const order = `<div class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn sm" data-a="lup" data-i="${i}" ${k === 0 ? 'disabled' : ''} aria-label="Move line up">▲</button><button class="btn sm" data-a="ldn" data-i="${i}" ${k === count - 1 ? 'disabled' : ''} aria-label="Move line down">▼</button></div>`;
+  const others = secs.filter(x => x.id !== l.section_id);
+  const acts = `<div class="row" style="gap:4px;flex-wrap:nowrap">${others.length ? `<select class="mv" data-i="${i}" aria-label="Move to another section" style="width:92px"><option value="">Move…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name || 'Untitled')}</option>`).join('')}</select>` : ''}<button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove ${esc(l.description || 'line')}">×</button></div>`;
+  if (l.kind === 'equipment') {
     const rateCell = a ? `<input class="num" type="number" min="0" step="5000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate per day">` : fmt(l.rate);
     const untracked = S.Q.avail && !(S.Q.avail.tracked || {})[l.ref_id];
     return `<tr><td>${esc(l.description)}${n(l.rate) ? '' : ' <span class="chip warn">no price</span>'}${untracked ? '<div class="small muted">stock not tracked</div>' : ''}</td>
       <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
-      <td><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="num" type="number" min="0" style="width:62px" id="own-${i}" data-l="${i}" data-k="own_qty" value="${n(l.own_qty)}" aria-label="Own units"><span class="small muted" id="sub-${i}" style="white-space:nowrap">+ ${n(l.subcon_qty)} subcon</span></div></td>
-      <td class="r">${rateCell}</td>${a ? `<td class="r small muted">${fmt(l.lease_day)}</td>` : ''}
-      <td class="r" id="tot-${i}"></td>
-      <td><button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove ${esc(l.description)}">×</button></td></tr>
-      <tr class="sub" id="subrow-${i}" ${n(l.subcon_qty) || /class="warn"/.test(stockNote(l)) ? '' : 'hidden'}><td colspan="${a ? 7 : 6}">
+      <td><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="num" type="number" min="0" style="width:50px" id="own-${i}" data-l="${i}" data-k="own_qty" value="${n(l.own_qty)}" aria-label="Own units"><span class="small muted" id="sub-${i}" style="white-space:nowrap">+ ${n(l.subcon_qty)} subcon</span></div></td>
+      <td class="r">${rateCell}<div class="small muted">/ day</div></td>${a ? `<td class="r small muted">lease ${fmt(l.lease_day)}</td><td class="r small muted">—</td>` : ''}
+      <td class="r" id="tot-${i}"></td><td><div class="row" style="gap:6px;flex-wrap:nowrap">${order}${acts}</div></td></tr>
+      <tr class="sub" id="subrow-${i}" ${n(l.subcon_qty) || /class="warn"/.test(stockNote(l)) ? '' : 'hidden'}><td colspan="${cols}">
         <div id="warn-${i}">${stockNote(l)}</div>
         <div class="row" id="vend-${i}" style="margin-top:6px;${n(l.subcon_qty) ? '' : 'display:none'}"><span class="small muted">Subcon from</span>
           <select data-l="${i}" data-k="vendor_id" style="width:200px" aria-label="Subcon vendor">${vendorOpts(l.vendor_id)}</select>
@@ -555,21 +569,48 @@ function drawLines() {
           <span class="small muted">allowance %</span><input class="num" type="number" min="0" max="90" step="1" style="width:70px" data-l="${i}" data-k="allowance_pct" data-pct value="${pctVal(l.allowance_pct)}" aria-label="Allowance percent on subcon rent">` : ''}</div>
         ${a ? `<div id="loss-${i}">${subconLoss(l)}</div>` : ''}
       </td></tr>`;
-  }).join('') : `<tr><td colspan="${a ? 7 : 6}" class="muted" style="padding:16px">No equipment yet. Search above to add.</td></tr>`;
+  }
+  const custom = l.kind === 'custom';
+  const tag = l.kind === 'vendor' ? `<div class="small muted">${esc(vendorName(l.vendor_id) || 'Vendor')}</div>` : (custom ? '<div class="small muted">Custom</div>' : '');
+  return `<tr><td>${custom ? `<input data-l="${i}" data-k="description" value="${esc(l.description)}" placeholder="Description (EN)" aria-label="Description English"><input style="margin-top:4px" data-l="${i}" data-k="description_id" value="${esc(l.description_id)}" placeholder="Uraian (ID)" aria-label="Description Indonesian">` : esc(l.description)}${tag}</td>
+    <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
+    <td>${custom ? `<select data-l="${i}" data-k="basis" aria-label="Basis"><option value="event" ${l.basis !== 'day' ? 'selected' : ''}>/ event</option><option value="day" ${l.basis === 'day' ? 'selected' : ''}>/ crew day</option></select>` : (l.basis === 'day' ? '/ crew day' : '/ event')}</td>
+    <td class="r">${a || custom ? `<input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate">` : fmt(l.rate)}</td>
+    ${a ? `<td class="r"><input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="cost" value="${n(l.cost)}" aria-label="Cost"></td>
+    <td class="r"><input class="num" type="number" min="0" max="90" step="1" data-l="${i}" data-k="allowance_pct" data-pct value="${pctVal(l.allowance_pct)}" aria-label="Allowance percent"></td>` : ''}
+    <td class="r" id="tot-${i}"></td><td><div class="row" style="gap:6px;flex-wrap:nowrap">${order}${acts}</div></td></tr>`;
+}
 
-  const sv = lineIdx(l => l.kind !== 'equipment');
-  $('#svlines').innerHTML = sv.length ? sv.map(i => {
-    const l = L[i], custom = l.kind === 'custom';
-    const tag = l.kind === 'vendor' ? `<div class="small muted">${esc(vendorName(l.vendor_id) || 'Vendor')}</div>` : (custom ? '<div class="small muted">Custom</div>' : '');
-    return `<tr><td>${custom ? `<input data-l="${i}" data-k="description" value="${esc(l.description)}" placeholder="Description (EN)" aria-label="Description English"><input style="margin-top:4px" data-l="${i}" data-k="description_id" value="${esc(l.description_id)}" placeholder="Uraian (ID)" aria-label="Description Indonesian">` : esc(l.description)}${tag}</td>
-      <td>${custom ? `<select data-l="${i}" data-k="basis" aria-label="Basis"><option value="event" ${l.basis !== 'day' ? 'selected' : ''}>/ event</option><option value="day" ${l.basis === 'day' ? 'selected' : ''}>/ crew day</option></select>` : (l.basis === 'day' ? '/ crew day' : '/ event')}</td>
-      <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
-      <td class="r">${a || custom ? `<input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate">` : fmt(l.rate)}</td>
-      ${a ? `<td class="r"><input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="cost" value="${n(l.cost)}" aria-label="Cost"></td>
-      <td class="r"><input class="num" type="number" min="0" max="90" step="1" data-l="${i}" data-k="allowance_pct" data-pct value="${pctVal(l.allowance_pct)}" aria-label="Allowance percent"></td>` : ''}
-      <td class="r" id="tot-${i}"></td>
-      <td><button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove line">×</button></td></tr>`;
-  }).join('') : `<tr><td colspan="${a ? 8 : 6}" class="muted" style="padding:16px">Add crew, transport, rigging, genset or a custom line.</td></tr>`;
+function drawLines() {
+  const a = isAdmin(), L = S.Q.lines, secs = S.Q.sections, B = S.boot;
+  const cats = [...new Set(B.equipment.filter(e => truthy(e.active)).map(e => e.category))].filter(Boolean);
+  const svOpts = B.services.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${fmt(s.client_rate)} / ${s.basis === 'day' ? 'day' : 'event'})</option>`).join('');
+  const vsOpts = B.vendorServices.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.vendor_id ? ' · ' + esc(vendorName(s.vendor_id)) : ''} (${fmt(s.client_price)})</option>`).join('');
+  const cols = a ? 8 : 6;
+  $('#secs').innerHTML = secs.map((s, si) => {
+    const idx = L.map((l, i) => i).filter(i => L[i].section_id === s.id);
+    return `<section class="card">
+      <div class="row" style="margin-bottom:10px;gap:8px">
+        <input data-sec="${si}" data-sk="name" value="${esc(s.name)}" placeholder="Section name" aria-label="Section name" style="flex:1 1 220px;font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;font-size:16px;height:38px">
+        <span class="small muted" id="sect-${esc(s.id)}" style="white-space:nowrap"></span>
+        <label class="row small" style="gap:6px;cursor:pointer;flex-wrap:nowrap;white-space:nowrap"><input type="checkbox" data-sec="${si}" data-sk="lot" style="width:18px;height:18px;min-width:0" ${s.lot ? 'checked' : ''}> Show as 1 lot</label>
+        <div class="row" style="gap:4px;flex-wrap:nowrap">
+          <button class="btn sm" data-a="sup" data-s="${si}" ${si === 0 ? 'disabled' : ''} aria-label="Move section up">▲</button>
+          <button class="btn sm" data-a="sdn" data-s="${si}" ${si === secs.length - 1 ? 'disabled' : ''} aria-label="Move section down">▼</button>
+          <button class="btn sm danger" data-a="sdel" data-s="${si}" ${secs.length === 1 ? 'disabled' : ''}>Delete</button>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <div class="picker"><input class="eqq" data-sid="${esc(s.id)}" placeholder="Search equipment to add" style="width:100%" autocomplete="off" aria-label="Search equipment to add to ${esc(s.name)}"><div class="res" id="eqres-${esc(s.id)}" hidden></div></div>
+        <select class="eqcat" data-sid="${esc(s.id)}" aria-label="Equipment category"><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <select class="addsv" data-sid="${esc(s.id)}" aria-label="Add crew or service"><option value="">+ Crew / service…</option>${svOpts}</select>
+        <select class="addvs" data-sid="${esc(s.id)}" aria-label="Add vendor service"><option value="">+ Vendor / subcon…</option>${vsOpts}</select>
+        <button class="btn sm" data-a="custom" data-sid="${esc(s.id)}">+ Custom line</button>
+      </div>
+      <div class="tw"><table class="t lines"><thead><tr><th style="min-width:160px">Item</th><th class="r" style="width:70px">Qty</th><th style="width:140px">Stock / basis</th><th class="r" style="width:112px">Rate</th>${a ? '<th class="r" style="width:104px">Cost</th><th class="r" style="width:72px" title="Allowance for tax &amp; incidentals, added to the client rate and counted as cost">Allow. %</th>' : ''}<th class="r" style="width:110px">Total</th><th style="width:150px">Order · move</th></tr></thead>
+      <tbody>${idx.length ? idx.map((i, k) => lineRow(i, k, idx.length, a, cols)).join('') : `<tr><td colspan="${cols}" class="muted" style="padding:14px">Empty section. Add equipment, crew, a vendor service or a custom line.</td></tr>`}</tbody></table></div>
+    </section>`;
+  }).join('');
   refreshCalc();
 }
 
@@ -588,16 +629,19 @@ function updateLine(i) {
   const lo = $('#loss-' + i); if (lo) lo.innerHTML = subconLoss(l);
   const r = $('#subrow-' + i); if (r) r.hidden = !(n(l.subcon_qty) || /class="warn"/.test(note));
 }
-function updateAllLines() { if (!$('#eqlines')) return; S.Q.lines.forEach((l, i) => updateLine(i)); refreshCalc(); }
+function updateAllLines() { if (!$('#secs')) return; S.Q.lines.forEach((l, i) => updateLine(i)); refreshCalc(); }
 
 function refreshCalc() {
   const { quote: q, lines } = S.Q, a = isAdmin();
   const c = calcQuote(q, lines);
+  const secSum = {};
   lines.forEach((l, i) => {
+    const days = c.lines[i].days, base = n(l.qty) * c.lines[i].ra * days;
+    secSum[l.section_id] = (secSum[l.section_id] || 0) + base;
     const el = $('#tot-' + i); if (!el) return;
-    const days = c.lines[i].days;
-    el.innerHTML = fmt(n(l.qty) * c.lines[i].ra * days) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
+    el.innerHTML = fmt(base) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
   });
+  (S.Q.sections || []).forEach(s => { const el = document.getElementById('sect-' + s.id); if (el) el.textContent = fmt(secSum[s.id] || 0); });
   const seg = byId(S.boot.segments, q.segment_id) || {};
   const overSeg = n(q.discount_pct) > n(seg.discount_pct) + 1e-9;
   $('#summary').innerHTML = `<div class="sum">
@@ -608,7 +652,9 @@ function refreshCalc() {
     <div class="ln tot"><span>Subtotal</span><span>${fmt(c.subtotalBase)}</span></div>
     <div class="ln muted"><span>After margin up ${pctStr(c.margin)}</span><span>${fmt(c.subtotalClient)}</span></div>
     <div class="ln muted"><span>Discount ${pctStr(c.discountPct)}${seg.name ? ' (' + esc(seg.name) + ')' : ''}</span><span>− ${fmt(c.discount)}</span></div>
-    <div class="okbox"><span>Client price</span><span>Rp ${fmt(c.price)}</span></div>
+    ${c.ppnOn ? `<div class="ln tot"><span>Client price</span><span>${fmt(c.price)}</span></div>
+    <div class="ln muted"><span>PPN ${pctStr(c.ppnRate)} × DPP ${ratioStr(c.dppRatio)}</span><span>+ ${fmt(c.ppn)}</span></div>
+    <div class="okbox"><span>Grand total</span><span>Rp ${fmt(c.grand)}</span></div>` : `<div class="okbox"><span>Client price</span><span>Rp ${fmt(c.price)}</span></div>`}
     ${!a && overSeg ? `<div class="warn">This discount is above the ${esc(seg.name || 'segment')} default (${pctStr(seg.discount_pct)}). An Admin must approve it before the quotation can be printed without the “draft” mark.</div>` : ''}
     ${a ? `<div class="hd">Internal (Admin only)</div>
     <div class="ln"><span>Crew cost</span><span>${fmt(c.costMan)}</span></div>
@@ -617,7 +663,8 @@ function refreshCalc() {
     <div class="ln"><span>Equipment lease cost</span><span>${fmt(c.costLease)}</span></div>
     <div class="ln"><span>Allowance: tax &amp; incidentals</span><span>${fmt(c.costAllow)}</span></div>
     <div class="ln tot"><span>Total cost</span><span>${fmt(c.totalCost)}</span></div>
-    <div class="ln" style="font-weight:700"><span>Profit</span><span style="color:${c.profit < 0 ? '#B91C1C' : 'var(--ok)'}">${fmt(c.profit)} · ${(c.profitPct * 100).toFixed(1)}%</span></div>` : ''}
+    <div class="ln" style="font-weight:700"><span>Profit</span><span style="color:${c.profit < 0 ? '#B91C1C' : 'var(--ok)'}">${fmt(c.profit)} · ${(c.profitPct * 100).toFixed(1)}%</span></div>
+    ${c.ppnOn ? '<div class="small muted">Profit is on the client price before PPN.</div>' : ''}` : ''}
     <div class="ln small muted" style="margin-top:6px"><span>Total power (RMS)</span><span>${fmt(c.watt)} W</span></div>
   </div>`;
 }
@@ -625,14 +672,21 @@ function refreshCalc() {
 function bindEditor() {
   const main = $('#main');
   const setDirty = () => { S.dirty = true; };
+  const hidePickers = except => $$('.picker .res').forEach(r => { if (r !== except) r.hidden = true; });
   main.oninput = e => {
     const t = e.target;
-    if (t.id === 'eqq') return showEqResults();
+    if (t.classList.contains('eqq')) return showEqResults(t.dataset.sid);
+    if (t.dataset.sk === 'name') { S.Q.sections[+t.dataset.sec].name = t.value; syncSections(); setDirty(); return; }
+    if (t.dataset.sk === 'lot') { S.Q.sections[+t.dataset.sec].lot = t.checked; syncSections(); setDirty(); return; }
     if (t.dataset.f) {
-      const k = t.dataset.f;
+      const k = t.dataset.f, q = S.Q.quote;
       if (['client_id', 'segment_id', 'status', 'start_date', 'end_date'].includes(k)) return; // handled on change
-      if (t.type === 'checkbox') { S.Q.quote[k] = t.checked ? 'TRUE' : 'FALSE'; setDirty(); return; }
-      S.Q.quote[k] = t.hasAttribute('data-pct') ? n(t.value) / 100 : t.value;
+      if (t.type === 'checkbox') {
+        q[k] = t.checked ? 'TRUE' : 'FALSE'; setDirty();
+        if (k === 'ppn_on') { const d = ppnDefaults(); if (!n(q.ppn_rate)) q.ppn_rate = d.rate; if (!n(q.ppn_dpp)) q.ppn_dpp = d.dpp; refreshCalc(); }
+        return;
+      }
+      q[k] = t.hasAttribute('data-pct') ? n(t.value) / 100 : t.value;
       setDirty();
       if (['event_days', 'crew_days', 'margin_pct', 'discount_pct'].includes(k)) refreshCalc();
       return;
@@ -649,9 +703,14 @@ function bindEditor() {
   };
   main.onchange = e => {
     const t = e.target, q = S.Q.quote;
-    if (t.id === 'eqcat') return showEqResults(true);
-    if (t.id === 'addsv' && t.value) { addService(t.value); t.value = ''; return; }
-    if (t.id === 'addvs' && t.value) { addVendorService(t.value); t.value = ''; return; }
+    if (t.classList.contains('eqcat')) return showEqResults(t.dataset.sid, true);
+    if (t.classList.contains('addsv') && t.value) { addService(t.value, t.dataset.sid); return; }
+    if (t.classList.contains('addvs') && t.value) { addVendorService(t.value, t.dataset.sid); return; }
+    if (t.classList.contains('mv') && t.value) {
+      const i = +t.dataset.i, [l] = S.Q.lines.splice(i, 1);
+      l.section_id = t.value; S.Q.lines.push(l); regroup(); setDirty(); drawLines(); return;
+    }
+    if (t.dataset.sk) return;
     if (t.dataset.l != null) {
       const l = S.Q.lines[+t.dataset.l];
       if (t.dataset.k === 'basis') { l.basis = t.value; refreshCalc(); }
@@ -683,12 +742,33 @@ function bindEditor() {
   };
   main.onclick = async e => {
     const b = e.target.closest('[data-a]');
-    if (!b) { if (!e.target.closest('.picker')) $('#eqres').hidden = true; return; }
-    const act = b.dataset.a;
-    if (act === 'addeq') { addEquipment(b.dataset.id); return; }
-    if (act === 'rm') { S.Q.lines.splice(+b.dataset.i, 1); setDirty(); drawLines(); return; }
+    if (!b) { if (!e.target.closest('.picker')) hidePickers(); return; }
+    const act = b.dataset.a, L = S.Q.lines, secs = S.Q.sections;
+    if (act === 'addeq') { addEquipment(b.dataset.id, b.dataset.sid); return; }
+    if (act === 'rm') { L.splice(+b.dataset.i, 1); setDirty(); drawLines(); return; }
+    if (act === 'lup' || act === 'ldn') {
+      const i = +b.dataset.i, sid = L[i].section_id, step = act === 'lup' ? -1 : 1;
+      let j = i + step; while (j >= 0 && j < L.length && L[j].section_id !== sid) j += step;
+      if (j < 0 || j >= L.length) return;
+      [L[i], L[j]] = [L[j], L[i]]; setDirty(); drawLines(); return;
+    }
+    if (act === 'sup' || act === 'sdn') {
+      const i = +b.dataset.s, j = act === 'sup' ? i - 1 : i + 1;
+      if (j < 0 || j >= secs.length) return;
+      [secs[i], secs[j]] = [secs[j], secs[i]]; regroup(); syncSections(); setDirty(); drawLines(); return;
+    }
+    if (act === 'sdel') {
+      const s = secs[+b.dataset.s], count = L.filter(l => l.section_id === s.id).length;
+      if (count && !confirm(`Delete section “${s.name || 'Untitled'}” and its ${count} line${count > 1 ? 's' : ''}?`)) return;
+      S.Q.lines = L.filter(l => l.section_id !== s.id); secs.splice(+b.dataset.s, 1); syncSections(); setDirty(); drawLines(); return;
+    }
+    if (act === 'addsec') {
+      secs.push({ id: newSecId(), name: 'New section', lot: false }); syncSections(); setDirty(); drawLines();
+      const inp = $$('[data-sk="name"]').pop(); if (inp) { inp.focus(); inp.select(); inp.scrollIntoView({ block: 'center' }); }
+      return;
+    }
     if (act === 'lang') { S.Q.quote.lang = b.dataset.v; setDirty(); $$('[data-a="lang"]').forEach(x => x.classList.toggle('on', x === b)); return; }
-    if (act === 'custom') { S.Q.lines.push({ id: '', kind: 'custom', ref_id: '', description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0, allowance_pct: defAllow() }); setDirty(); drawLines(); return; }
+    if (act === 'custom') { L.push({ id: '', kind: 'custom', ref_id: '', section_id: b.dataset.sid, description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0, allowance_pct: defAllow() }); regroup(); setDirty(); drawLines(); return; }
     if (act === 'save') return saveQuote(b);
     if (act === 'print') { if (S.dirty) { toast('Save the quote first.'); return; } return openQuotation(); }
     if (act === 'export') { if (S.dirty) { toast('Save the quote first.'); return; } return exportQuote(); }
@@ -698,10 +778,11 @@ function bindEditor() {
     if (act === 'cancelclient') { $('#newclient').innerHTML = ''; return; }
   };
   main.onkeydown = e => {
-    if (e.target.id === 'eqq' && e.key === 'Enter') { const f = $('#eqres button'); if (f) { e.preventDefault(); f.click(); } }
-    if (e.target.id === 'eqq' && e.key === 'Escape') $('#eqres').hidden = true;
+    const t = e.target; if (!t.classList || !t.classList.contains('eqq')) return;
+    const box = document.getElementById('eqres-' + t.dataset.sid);
+    if (e.key === 'Enter') { const f = box && box.querySelector('button'); if (f) { e.preventDefault(); f.click(); } }
+    if (e.key === 'Escape' && box) box.hidden = true;
   };
-  $('#eqq').onfocus = () => showEqResults();
 }
 function applySegment() {
   const q = S.Q.quote, s = byId(S.boot.segments, q.segment_id) || {};
@@ -712,39 +793,42 @@ function applySegment() {
   $('#segnote').innerHTML = s.note ? `<div class="note" style="margin-top:12px">${esc(s.note)}</div>` : '';
   refreshCalc();
 }
-function showEqResults(keepOpen) {
-  const box = $('#eqres'), s = $('#eqq').value.trim().toLowerCase(), cat = $('#eqcat').value;
+function showEqResults(sid, keepOpen) {
+  const box = document.getElementById('eqres-' + sid); if (!box) return;
+  const inp = $(`.eqq[data-sid="${CSS.escape(sid)}"]`), catSel = $(`.eqcat[data-sid="${CSS.escape(sid)}"]`);
+  const s = inp.value.trim().toLowerCase(), cat = catSel.value;
+  $$('.picker .res').forEach(r => { if (r !== box) r.hidden = true; });
   if (!s && !cat && !keepOpen) { box.hidden = true; return; }
   const words = s.split(/\s+/).filter(Boolean);
   const list = S.boot.equipment.filter(e => truthy(e.active) && (!cat || e.category === cat) &&
     words.every(w => [e.brand, e.type, e.description, e.category].join(' ').toLowerCase().includes(w))).slice(0, 40);
-  box.innerHTML = list.length ? list.map(e => `<button type="button" data-a="addeq" data-id="${esc(e.id)}"><span><b>${esc(eqName(e))}</b> <span class="small muted">${esc(e.category)}${e.description ? ' · ' + esc(e.description) : ''}</span></span><span class="small">${n(e.rate) ? fmt(e.rate) + '/day' : '<span class="chip warn">no price</span>'}</span></button>`).join('')
+  box.innerHTML = list.length ? list.map(e => `<button type="button" data-a="addeq" data-id="${esc(e.id)}" data-sid="${esc(sid)}"><span><b>${esc(eqName(e))}</b> <span class="small muted">${esc(e.category)}${e.description ? ' · ' + esc(e.description) : ''}</span></span><span class="small">${n(e.rate) ? fmt(e.rate) + '/day' : '<span class="chip warn">no price</span>'}</span></button>`).join('')
     : '<div class="small muted" style="padding:12px">Nothing found.</div>';
   box.hidden = false;
 }
-function addEquipment(id) {
+function addEquipment(id, sid) {
   const e = byId(S.boot.equipment, id); if (!e) return;
-  const ex = S.Q.lines.find(l => l.kind === 'equipment' && l.ref_id === id);
+  const ex = S.Q.lines.find(l => l.kind === 'equipment' && l.ref_id === id && l.section_id === sid);
   if (ex) { ex.qty = n(ex.qty) + 1; autoSplit(ex); }
   else {
-    const l = { id: '', kind: 'equipment', ref_id: id, description: eqName(e), description_id: eqName(e), basis: 'day', qty: 1,
+    const l = { id: '', kind: 'equipment', ref_id: id, section_id: sid, description: eqName(e), description_id: eqName(e), basis: 'day', qty: 1,
       rate: n(e.rate), lease_day: n(e.lease_day), watt: n(e.watt), subcon_cost: n(e.subcon_cost_day), vendor_id: '', allowance_pct: defAllow() };
-    autoSplit(l); S.Q.lines.push(l);
+    autoSplit(l); S.Q.lines.push(l); regroup();
   }
   S.dirty = true; drawLines();
-  $('#eqq').value = ''; $('#eqres').hidden = true; $('#eqq').focus();
+  const inp = $(`.eqq[data-sid="${CSS.escape(sid)}"]`); if (inp) inp.focus();
 }
-function addService(id) {
+function addService(id, sid) {
   const s = byId(S.boot.services, id); if (!s) return;
-  S.Q.lines.push({ id: '', kind: 'service', ref_id: id, description: s.name, description_id: s.name_id || s.name,
+  S.Q.lines.push({ id: '', kind: 'service', ref_id: id, section_id: sid, description: s.name, description_id: s.name_id || s.name,
     basis: s.basis === 'day' ? 'day' : 'event', qty: 1, rate: n(s.client_rate), cost: n(s.cost_rate), allowance_pct: defAllow() });
-  S.dirty = true; drawLines();
+  regroup(); S.dirty = true; drawLines();
 }
-function addVendorService(id) {
+function addVendorService(id, sid) {
   const s = byId(S.boot.vendorServices, id); if (!s) return;
-  S.Q.lines.push({ id: '', kind: 'vendor', ref_id: id, description: s.name, description_id: s.name_id || s.name,
+  S.Q.lines.push({ id: '', kind: 'vendor', ref_id: id, section_id: sid, description: s.name, description_id: s.name_id || s.name,
     basis: 'event', qty: 1, rate: n(s.client_price), cost: n(s.cost), vendor_id: s.vendor_id, allowance_pct: defAllow() });
-  S.dirty = true; drawLines();
+  regroup(); S.dirty = true; drawLines();
 }
 function newClientForm() {
   $('#newclient').innerHTML = `<div class="card" style="margin-top:12px;background:#F9FAFB"><h2 style="margin-bottom:10px">New client</h2>
@@ -776,9 +860,11 @@ async function saveQuote(btn) {
   if (bad) { toast('Give every custom line a description.', 'err'); return; }
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
+    syncSections();
     const r = await api('saveQuote', { quote: q, lines: S.Q.lines });
     const avail = S.Q.avail;
     S.Q = { quote: r.quote, lines: r.lines, avail };
+    initSections(S.Q);
     const B = S.boot, i = B.quotes.findIndex(x => x.id === r.quote.id);
     if (i >= 0) B.quotes[i] = r.quote; else B.quotes.push(r.quote);
     S.dirty = false;
@@ -793,10 +879,10 @@ async function saveQuote(btn) {
 const TXT = {
   en: { title: 'Quotation', no: 'No.', date: 'Date', valid: 'Valid until', to: 'To', event: 'Event', venue: 'Venue', when: 'Date',
     item: 'Item', qty: 'Qty', days: 'Days', rate: 'Rate', total: 'Total', equipment: 'Equipment', services: 'Crew, transport & other',
-    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', lot: 'lot', day: 'day', days_: 'days', power: 'Total power' },
+    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', beforeTax: 'Total before tax', dpp: 'DPP Nilai Lain', grandTax: 'Grand total', secsub: 'Subtotal', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', lot: 'lot', day: 'day', days_: 'days', power: 'Total power' },
   id: { title: 'Penawaran Harga', no: 'No.', date: 'Tanggal', valid: 'Berlaku sampai', to: 'Kepada', event: 'Acara', venue: 'Lokasi', when: 'Tanggal acara',
     item: 'Uraian', qty: 'Jml', days: 'Hari', rate: 'Harga', total: 'Total', equipment: 'Peralatan', services: 'Kru, transportasi & lainnya',
-    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
+    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', beforeTax: 'Total sebelum pajak', dpp: 'DPP Nilai Lain', grandTax: 'Total keseluruhan', secsub: 'Subtotal', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
 };
 function companyHead(st) {
   return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(st.logo_url)}" alt="" style="height:44px">` : ''}
@@ -818,12 +904,10 @@ function openQuotation() {
   const desc = l => lang === 'id' ? (l.description_id || l.description) : l.description;
   const row = i => { const l = lines[i], cl = c.lines[i];
     return `<tr><td>${esc(desc(l))}</td><td class="r">${n(l.qty)}</td><td class="r">${cl.days}</td><td class="r">${fmt(cl.unit)}</td><td class="r">${fmt(cl.total)}</td></tr>`; };
-  const eq = lines.map((l, i) => i).filter(i => lines[i].kind === 'equipment');
-  const sv = lines.map((l, i) => i).filter(i => lines[i].kind !== 'equipment');
   const lotBlock = (idx, title) => {
     const sum = idx.reduce((a, i) => a + c.lines[i].total, 0);
     const items = idx.map(i => { const l = lines[i]; return `<div>· ${esc(desc(l))}${n(l.qty) > 1 ? ' × ' + n(l.qty) : ''}</div>`; }).join('');
-    return `<tr><td><b>${title}</b><div class="small" style="margin-top:4px;line-height:1.55;color:#374151">${items}</div></td><td class="r" style="vertical-align:top">1 ${T.lot}</td><td></td><td></td><td class="r" style="vertical-align:top">${fmt(sum)}</td></tr>`;
+    return `<tr><td><b>${esc(title)}</b><div class="small" style="margin-top:4px;line-height:1.55;color:#374151">${items}</div></td><td class="r" style="vertical-align:top">1 ${T.lot}</td><td></td><td></td><td class="r" style="vertical-align:top">${fmt(sum)}</td></tr>`;
   };
   const head = `<thead><tr><th style="width:52%">${T.item}</th><th class="r" style="width:8%">${T.qty}</th><th class="r" style="width:8%">${T.days}</th><th class="r" style="width:15%">${T.rate}</th><th class="r" style="width:17%">${T.total}</th></tr></thead>`;
   const validUntil = q.date ? addDays(String(q.date).slice(0, 10), n(st.quote_validity_days) || 14) : '';
@@ -834,12 +918,21 @@ function openQuotation() {
       <div style="text-align:right"><h1>${T.title}</h1><div class="small muted">${T.no} ${esc(q.number)}<br>${T.date}: ${fdate(q.date, lang)}${validUntil ? '<br>' + T.valid + ': ' + fdate(validUntil, lang) : ''}</div></div></div>
     <div class="info"><div><div class="lbl">${T.to}</div>${esc(q.client_name)}${clientLine(q.client_id)}</div>
       <div><div class="lbl">${T.event}</div>${esc(q.event_name)}${q.venue ? '<br>' + esc(q.venue) : ''}<br>${frange(q.start_date, q.end_date, lang)}</div></div>
-    ${eq.length ? `<div class="lbl" style="margin:6px 0 2px">${T.equipment}</div><table class="t">${head}<tbody>${lotOn(q, 'lot_equipment') ? lotBlock(eq, T.equipment) : eq.map(row).join('')}</tbody></table>` : ''}
-    ${sv.length ? `<div class="lbl" style="margin:14px 0 2px">${T.services}</div><table class="t">${head}<tbody>${lotOn(q, 'lot_services') ? lotBlock(sv, T.services) : sv.map(row).join('')}</tbody></table>` : ''}
-    <table class="t" style="margin-top:10px"><tbody>
-      ${c.discount ? `<tr><td style="width:66%"></td><td>${T.subtotal}</td><td class="r">${fmt(c.subtotalClient)}</td></tr>
-      <tr><td></td><td>${T.discount} ${pctStr(c.discountPct)}</td><td class="r">− ${fmt(c.discount)}</td></tr>` : ''}
-      <tr><td style="width:66%"></td><td style="font-weight:700;font-size:13px">${T.grand}</td><td class="r" style="font-weight:700;font-size:13px">Rp ${fmt(c.price)}</td></tr>
+    ${S.Q.sections.map(sec => {
+      const idx = lines.map((l, i) => i).filter(i => lines[i].section_id === sec.id);
+      if (!idx.length) return '';
+      const sum = idx.reduce((t, i) => t + c.lines[i].total, 0);
+      const body = sec.lot ? lotBlock(idx, sec.name) : idx.map(row).join('') +
+        (idx.length > 1 ? `<tr><td colspan="4" class="r" style="font-weight:600">${T.secsub} ${esc(sec.name)}</td><td class="r" style="font-weight:600">${fmt(sum)}</td></tr>` : '');
+      return `<div class="lbl" style="margin:14px 0 2px">${esc(sec.name)}</div><table class="t">${head}<tbody>${body}</tbody></table>`;
+    }).join('')}
+    <table class="t" style="margin-top:12px"><tbody>
+      ${(c.discount || c.ppnOn) ? `<tr><td style="width:62%"></td><td>${T.subtotal}</td><td class="r">${fmt(c.subtotalClient)}</td></tr>` : ''}
+      ${c.discount ? `<tr><td></td><td>${T.discount} ${pctStr(c.discountPct)}</td><td class="r">− ${fmt(c.discount)}</td></tr>` : ''}
+      ${c.ppnOn ? `<tr><td></td><td>${T.beforeTax}</td><td class="r">${fmt(c.price)}</td></tr>
+      <tr><td></td><td>${T.dpp} (${ratioStr(c.dppRatio)})</td><td class="r">${fmt(c.dpp)}</td></tr>
+      <tr><td></td><td>PPN ${pctStr(c.ppnRate)}</td><td class="r">${fmt(c.ppn)}</td></tr>` : ''}
+      <tr><td style="width:62%"></td><td style="font-weight:700;font-size:13px">${c.ppnOn ? T.grandTax : T.grand}</td><td class="r" style="font-weight:700;font-size:13px">Rp ${fmt(c.ppnOn ? c.grand : c.price)}</td></tr>
     </tbody></table>
     ${terms ? `<div class="terms">${esc(terms)}</div>` : ''}
     <div class="sig"><div>${T.regards}<div class="space"></div>${esc(st.company_name || 'Solusi Audio Nusantara')}</div><div style="text-align:right">${T.approved}<div class="space"></div>${esc(q.client_name)}</div></div>
@@ -852,13 +945,14 @@ function exportQuote() {
   const { quote: q, lines } = S.Q, c = calcQuote(q, lines), a = isAdmin();
   const rows = [['Quote no', q.number], ['Client', q.client_name], ['Event', q.event_name], ['Venue', q.venue],
     ['Start', q.start_date], ['End', q.end_date], ['Event days', c.eventDays], ['Crew days', c.crewDays], ['Segment', segName(q.segment_id)],
-    ['Subtotal (client)', c.subtotalClient], ['Discount', c.discount], ['Client price', c.price]];
+    ['Subtotal (client)', c.subtotalClient], ['Discount', c.discount], ['Client price (before PPN)', c.price],
+    ['PPN', c.ppn], ['Grand total', c.ppnOn ? c.grand : c.price]];
   if (a) rows.push(['Crew cost', c.costMan], ['Per-event & vendor cost', c.costEvent], ['Subcon equipment rent', c.costSubcon], ['Equipment lease cost', c.costLease], ['Total cost', c.totalCost], ['Profit', c.profit]);
-  rows.push([], ['Kind', 'Item', 'Qty', 'Days', 'Client rate', 'Client total'].concat(a ? ['Own qty', 'Subcon qty', 'Vendor', 'Cost total'] : []));
+  rows.push([], ['Section', 'Kind', 'Item', 'Qty', 'Days', 'Client rate', 'Client total'].concat(a ? ['Own qty', 'Subcon qty', 'Vendor', 'Cost total'] : []));
   lines.forEach((l, i) => {
     const cl = c.lines[i];
     const costTotal = l.kind === 'equipment' ? n(l.own_qty) * n(l.lease_day) * c.eventDays + n(l.subcon_qty) * n(l.subcon_cost) * c.eventDays : n(l.qty) * n(l.cost) * (l.basis === 'day' ? c.crewDays : 1);
-    rows.push([l.kind, l.description, n(l.qty), cl.days, cl.unit, cl.total].concat(a ? [l.kind === 'equipment' ? n(l.own_qty) : '', l.kind === 'equipment' ? n(l.subcon_qty) : '', vendorName(l.vendor_id), costTotal] : []));
+    rows.push([(byId(S.Q.sections, l.section_id) || {}).name || '', l.kind, l.description, n(l.qty), cl.days, cl.unit, cl.total].concat(a ? [l.kind === 'equipment' ? n(l.own_qty) : '', l.kind === 'equipment' ? n(l.subcon_qty) : '', vendorName(l.vendor_id), costTotal] : []));
   });
   const blob = new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob), aEl = document.createElement('a');
@@ -1097,6 +1191,7 @@ function viewUnits() {
 const SETTINGS_FIELDS = [
   ['company_name', 'Company name'], ['company_address', 'Address'], ['company_phone', 'Phone'], ['company_email', 'Email'],
   ['logo_url', 'Logo image URL (optional)'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
+  ['ppn_rate', 'PPN rate, % (new quotes)', 'pct'], ['ppn_dpp', 'PPN tax base (DPP Nilai Lain), e.g. 11/12', 'text'],
   ['allowance_pct', 'Default allowance for tax & incidentals, % (margin on crew, service, vendor lines; cost buffer on subcon rent)', 'pct'],
   ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
   ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
