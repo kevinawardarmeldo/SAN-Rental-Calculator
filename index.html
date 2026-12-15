@@ -902,12 +902,19 @@ function companyHead(st) {
     <div><div class="co">${esc(st.company_name || 'Solusi Audio Nusantara')}</div>
     <div class="small muted" style="line-height:1.5">${[st.company_address, st.company_phone, st.company_email].filter(Boolean).map(esc).join(' · ')}</div></div></div>`;
 }
-function openPrint(html) {
+/* The browser names a saved PDF after the page title, so the title is set while the preview is open. */
+function pdfName(...parts) {
+  return parts.map(x => String(x || '').replace(/[\\/]+/g, '-').replace(/[:*?"<>|\n\r\t]+/g, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean).join(' - ').slice(0, 150) || 'Quotation';
+}
+function openPrint(html, title) {
   const p = $('#print');
+  if (!S.titleBefore) S.titleBefore = document.title;
+  if (title) document.title = title;
   p.innerHTML = `<div class="bar"><button class="btn pri" onclick="window.print()">Print / save as PDF</button><button class="btn" onclick="closePrint()">Close</button></div>${html}`;
   p.style.display = 'block';
 }
-function closePrint() { $('#print').style.display = 'none'; $('#print').innerHTML = ''; }
+function closePrint() { $('#print').style.display = 'none'; $('#print').innerHTML = ''; if (S.titleBefore) { document.title = S.titleBefore; S.titleBefore = null; } }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#print').style.display === 'block') closePrint(); });
 
 function openQuotation() {
@@ -948,7 +955,7 @@ function openQuotation() {
     </tbody></table>
     ${terms ? `<div class="terms">${esc(terms)}</div>` : ''}
     <div class="sig"><div>${T.regards}<div class="space"></div>${esc(st.company_name || 'Solusi Audio Nusantara')}</div><div style="text-align:right">${T.approved}<div class="space"></div>${esc(q.client_name)}</div></div>
-  </div>`);
+  </div>`, pdfName(q.number, q.event_name));
 }
 function clientLine(id) { const c = byId(S.boot.clients, id); if (!c) return ''; const bits = [c.contact, c.phone, c.email].filter(Boolean); return bits.length ? '<br><span class="small muted">' + bits.map(esc).join(' · ') + '</span>' : ''; }
 
@@ -1054,7 +1061,7 @@ function printDO() {
     </tbody></table>
     ${d.notes ? `<div class="terms">${esc(d.notes)}</div>` : ''}
     <div class="sig"><div>Prepared by<div class="space"></div>Warehouse</div><div>Driver<div class="space"></div>&nbsp;</div><div>Received by<div class="space"></div>Client / venue</div></div>
-  </div>`);
+  </div>`, 'DO ' + pdfName(q.number, q.event_name));
 }
 
 /* ============ generic master-data tables ============ */
