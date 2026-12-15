@@ -267,9 +267,10 @@ function calcQuote(q, lines) {
   r.profitPct = r.price ? r.profit / r.price : 0;
   // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
   r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
-  r.ppnRate = n(q.ppn_rate); r.dppRatio = n(q.ppn_dpp);
-  r.dpp = r.ppnOn ? Math.round(r.price * r.dppRatio) : 0;
-  r.ppn = r.ppnOn ? Math.round(r.dpp * r.ppnRate) : 0;
+  // One effective rate (11% today). Older quotes stored "12% × DPP 11/12": that pair is read as 11%.
+  const pd = n(q.ppn_dpp), pr = n(q.ppn_rate);
+  r.ppnRate = (pd > 0 && pd < 1 && pr > 0.115) ? Math.round(pr * pd * 10000) / 10000 : pr;
+  r.ppn = r.ppnOn ? Math.round(r.price * r.ppnRate) : 0;
   r.grand = r.price + r.ppn;
   return r;
 }
@@ -375,10 +376,13 @@ function saveQuote_(p, user) {
   q.sections = JSON.stringify(secs);
   // PPN: on/off per quote; the rate and tax base are fixed on the quote when PPN is first switched on.
   q.ppn_on = truthy_(q.ppn_on) ? 'TRUE' : 'FALSE';
-  if (q.ppn_on === 'TRUE') {
-    q.ppn_rate = old && num_(old.ppn_rate) ? num_(old.ppn_rate) : (set.ppn_rate === undefined || set.ppn_rate === '' ? 0.12 : num_(set.ppn_rate));
-    q.ppn_dpp = old && num_(old.ppn_dpp) ? num_(old.ppn_dpp) : (parseRatio_(set.ppn_dpp) || 11 / 12);
-  } else { q.ppn_rate = old ? old.ppn_rate : ''; q.ppn_dpp = old ? old.ppn_dpp : ''; }
+  // PPN: one effective rate per quote (default 11%). Admin may refresh it from Settings; Sales keeps the saved one.
+  const effRate = (rate, dpp) => { const r = num_(rate), d = parseRatio_(dpp); return (d > 0 && d < 1 && r > 0.115) ? Math.round(r * d * 10000) / 10000 : r; };
+  const setRate = (set.ppn_rate === undefined || set.ppn_rate === '') ? 0.11 : effRate(set.ppn_rate, set.ppn_dpp);
+  const oldRate = old ? effRate(old.ppn_rate, old.ppn_dpp) : 0;
+  if (q.ppn_on === 'TRUE') q.ppn_rate = (admin && num_(inQ.ppn_rate) > 0) ? Math.min(0.5, num_(inQ.ppn_rate)) : (oldRate || setRate);
+  else q.ppn_rate = oldRate || '';
+  q.ppn_dpp = '';
   // Quotation layout: show a section as one "1 lot" price. Crew & other defaults to lot, equipment to itemized.
   q.lot_equipment = truthy_(q.lot_equipment) ? 'TRUE' : 'FALSE';
   q.lot_services = (q.lot_services === '' || q.lot_services === undefined || q.lot_services === null || truthy_(q.lot_services)) ? 'TRUE' : 'FALSE';
@@ -719,7 +723,7 @@ function SEED_SETTINGS_() {
   return [
     ['company_name', 'Solusi Audio Nusantara'], ['company_address', ''], ['company_phone', ''], ['company_email', ''],
     ['logo_url', ''], ['lease_pct', '0.008'], ['quote_prefix', 'SAN-Q'], ['do_prefix', 'SAN-DO'],
-    ['quote_validity_days', '14'], ['default_lang', 'en'], ['allowance_pct', '0.1'], ['ppn_rate', '0.12'], ['ppn_dpp', '11/12'],
+    ['quote_validity_days', '14'], ['default_lang', 'en'], ['allowance_pct', '0.1'], ['ppn_rate', '0.11'],
     ['terms_en', '1. Prices are in Rupiah.\n2. [Tax note]\n3. [Payment terms, e.g. down payment to lock the date]\n4. The client provides stable power at the stage area unless a genset is quoted.'],
     ['terms_id', '1. Harga dalam Rupiah.\n2. [Catatan pajak]\n3. [Ketentuan pembayaran, mis. DP untuk mengunci tanggal]\n4. Klien menyediakan listrik yang stabil di area panggung, kecuali genset termasuk dalam penawaran.']
   ].map(r => ({ key: r[0], value: r[1] }));

@@ -214,9 +214,10 @@ function calcQuote(q, lines) {
   r.profitPct = r.price ? r.profit / r.price : 0;
   // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
   r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
-  r.ppnRate = n(q.ppn_rate); r.dppRatio = n(q.ppn_dpp);
-  r.dpp = r.ppnOn ? Math.round(r.price * r.dppRatio) : 0;
-  r.ppn = r.ppnOn ? Math.round(r.dpp * r.ppnRate) : 0;
+  // One effective rate (11% today). Older quotes stored "12% × DPP 11/12": that pair is read as 11%.
+  const pd = n(q.ppn_dpp), pr = n(q.ppn_rate);
+  r.ppnRate = (pd > 0 && pd < 1 && pr > 0.115) ? Math.round(pr * pd * 10000) / 10000 : pr;
+  r.ppn = r.ppnOn ? Math.round(r.price * r.ppnRate) : 0;
   r.grand = r.price + r.ppn;
   return r;
 }
@@ -506,7 +507,7 @@ function renderEditor() {
       <label class="fld">Discount %<input type="number" min="0" max="100" step="0.5" data-f="discount_pct" data-pct value="${pctVal(q.discount_pct)}"></label>
       <div class="fld">Quotation language<div class="seg" role="group" aria-label="Quotation language"><button type="button" data-a="lang" data-v="en" class="${q.lang !== 'id' ? 'on' : ''}">EN</button><button type="button" data-a="lang" data-v="id" class="${q.lang === 'id' ? 'on' : ''}">ID</button></div></div>
       <label class="fld">Status<select data-f="status">${['Draft', 'Sent', 'Won', 'Lost', 'Cancelled'].map(s => `<option ${s === q.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
-      <label class="fld">Tax<span class="row" style="gap:8px;height:36px;color:var(--ink);font-size:14px;flex-wrap:nowrap"><input type="checkbox" data-f="ppn_on" style="width:18px;height:18px;min-width:0" ${truthy(q.ppn_on) ? 'checked' : ''}> Add PPN <span class="small muted" style="white-space:nowrap">${pctStr(n(q.ppn_rate) || tx.rate)} × DPP ${ratioStr(n(q.ppn_dpp) || tx.dpp)}</span></span></label>
+      <label class="fld">Tax<span class="row" style="gap:8px;height:36px;color:var(--ink);font-size:14px;flex-wrap:nowrap"><input type="checkbox" data-f="ppn_on" style="width:18px;height:18px;min-width:0" ${truthy(q.ppn_on) ? 'checked' : ''}> Add PPN <span class="small muted" id="ppnlbl" style="white-space:nowrap">${pctStr(effRate(q.ppn_rate, q.ppn_dpp) || tx.rate)}</span></span></label>
     </div>
     <div id="segnote">${seg.note ? `<div class="note" style="margin-top:12px">${esc(seg.note)}</div>` : ''}</div>
     <div id="newclient"></div>
@@ -531,7 +532,8 @@ function lotOn(q, k) { const v = q[k]; if (v === '' || v == null) return k === '
 function defAllow() { if (!isAdmin()) return 0; const v = S.boot.settings.allowance_pct; return (v === undefined || v === '') ? 0.1 : n(v); }
 function parseRatio(v) { const s = String(v == null ? '' : v).trim(); const m = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s); return m ? (+m[2] ? +m[1] / +m[2] : 0) : n(s); }
 function ratioStr(r) { return Math.abs(n(r) - 11 / 12) < 1e-6 ? '11/12' : pctStr(r); }
-function ppnDefaults() { const st = S.boot.settings; return { rate: (st.ppn_rate === undefined || st.ppn_rate === '') ? 0.12 : n(st.ppn_rate), dpp: parseRatio(st.ppn_dpp) || 11 / 12 }; }
+function effRate(rate, dpp) { const r = n(rate), d = parseRatio(dpp); return (d > 0 && d < 1 && r > 0.115) ? Math.round(r * d * 10000) / 10000 : r; }
+function ppnDefaults() { const st = S.boot.settings; return { rate: (st.ppn_rate === undefined || st.ppn_rate === '') ? 0.11 : effRate(st.ppn_rate, st.ppn_dpp), dpp: '' }; }
 function newSecId() { return 'S' + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 1296).toString(36).toUpperCase(); }
 function initSections(Q) {
   const q = Q.quote; let secs = [];
@@ -653,7 +655,7 @@ function refreshCalc() {
     <div class="ln muted"><span>After margin up ${pctStr(c.margin)}</span><span>${fmt(c.subtotalClient)}</span></div>
     <div class="ln muted"><span>Discount ${pctStr(c.discountPct)}${seg.name ? ' (' + esc(seg.name) + ')' : ''}</span><span>− ${fmt(c.discount)}</span></div>
     ${c.ppnOn ? `<div class="ln tot"><span>Client price</span><span>${fmt(c.price)}</span></div>
-    <div class="ln muted"><span>PPN ${pctStr(c.ppnRate)} × DPP ${ratioStr(c.dppRatio)}</span><span>+ ${fmt(c.ppn)}</span></div>
+    <div class="ln muted"><span>PPN ${pctStr(c.ppnRate)}</span><span>+ ${fmt(c.ppn)}</span></div>
     <div class="okbox"><span>Grand total</span><span>Rp ${fmt(c.grand)}</span></div>` : `<div class="okbox"><span>Client price</span><span>Rp ${fmt(c.price)}</span></div>`}
     ${!a && overSeg ? `<div class="warn">This discount is above the ${esc(seg.name || 'segment')} default (${pctStr(seg.discount_pct)}). An Admin must approve it before the quotation can be printed without the “draft” mark.</div>` : ''}
     ${a ? `<div class="hd">Internal (Admin only)</div>
@@ -683,7 +685,12 @@ function bindEditor() {
       if (['client_id', 'segment_id', 'status', 'start_date', 'end_date'].includes(k)) return; // handled on change
       if (t.type === 'checkbox') {
         q[k] = t.checked ? 'TRUE' : 'FALSE'; setDirty();
-        if (k === 'ppn_on') { const d = ppnDefaults(); if (!n(q.ppn_rate)) q.ppn_rate = d.rate; if (!n(q.ppn_dpp)) q.ppn_dpp = d.dpp; refreshCalc(); }
+        if (k === 'ppn_on') {
+          // Ticking PPN loads the current rate from Settings (Admin), so a quote can pick up a corrected rate.
+          if (t.checked && (isAdmin() || !n(q.ppn_rate))) { q.ppn_rate = ppnDefaults().rate; q.ppn_dpp = ''; }
+          const lb = $('#ppnlbl'); if (lb) lb.textContent = pctStr(effRate(q.ppn_rate, q.ppn_dpp) || ppnDefaults().rate);
+          refreshCalc();
+        }
         return;
       }
       q[k] = t.hasAttribute('data-pct') ? n(t.value) / 100 : t.value;
@@ -930,7 +937,6 @@ function openQuotation() {
       ${(c.discount || c.ppnOn) ? `<tr><td style="width:62%"></td><td>${T.subtotal}</td><td class="r">${fmt(c.subtotalClient)}</td></tr>` : ''}
       ${c.discount ? `<tr><td></td><td>${T.discount} ${pctStr(c.discountPct)}</td><td class="r">− ${fmt(c.discount)}</td></tr>` : ''}
       ${c.ppnOn ? `<tr><td></td><td>${T.beforeTax}</td><td class="r">${fmt(c.price)}</td></tr>
-      <tr><td></td><td>${T.dpp} (${ratioStr(c.dppRatio)})</td><td class="r">${fmt(c.dpp)}</td></tr>
       <tr><td></td><td>PPN ${pctStr(c.ppnRate)}</td><td class="r">${fmt(c.ppn)}</td></tr>` : ''}
       <tr><td style="width:62%"></td><td style="font-weight:700;font-size:13px">${c.ppnOn ? T.grandTax : T.grand}</td><td class="r" style="font-weight:700;font-size:13px">Rp ${fmt(c.ppnOn ? c.grand : c.price)}</td></tr>
     </tbody></table>
@@ -1191,7 +1197,7 @@ function viewUnits() {
 const SETTINGS_FIELDS = [
   ['company_name', 'Company name'], ['company_address', 'Address'], ['company_phone', 'Phone'], ['company_email', 'Email'],
   ['logo_url', 'Company logo (shown on quotations and delivery orders)', 'logo'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
-  ['ppn_rate', 'PPN rate, % (new quotes)', 'pct'], ['ppn_dpp', 'PPN tax base (DPP Nilai Lain), e.g. 11/12', 'text'],
+  ['ppn_rate', 'PPN rate, % of the client price (new quotes)', 'ppn'],
   ['allowance_pct', 'Default allowance for tax & incidentals, % (margin on crew, service, vendor lines; cost buffer on subcon rent)', 'pct'],
   ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
   ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
@@ -1241,6 +1247,7 @@ function viewSettings() {
     </div><span class="small muted">PNG with a transparent background works best. It is resized automatically and saved in your Sheet.</span></div>` : `<label class="fld" ${t === 'area' ? 'style="grid-column:1/-1"' : ''}>${esc(l)}${
     t === 'area' ? `<textarea data-s="${k}" rows="5">${esc(st[k])}</textarea>` :
     t === 'lang' ? `<select data-s="${k}"><option value="en" ${st[k] !== 'id' ? 'selected' : ''}>English</option><option value="id" ${st[k] === 'id' ? 'selected' : ''}>Indonesian</option></select>` :
+    t === 'ppn' ? `<input data-s="${k}" type="number" step="0.01" data-pct value="${pctVal(ppnDefaults().rate)}"><input type="hidden" data-s="ppn_dpp" value="">` :
     `<input data-s="${k}" ${t === 'pct' ? 'type="number" step="0.01" data-pct' : t === 'num' ? 'type="number"' : ''} value="${esc(t === 'pct' ? pctVal(k === 'allowance_pct' && (st[k] === undefined || st[k] === '') ? 0.1 : st[k]) : st[k])}">`}</label>`).join('')}
   </section>
   <p class="small muted" style="margin:0">Lease cost example: 0.8% means a unit bought for 80,000,000 costs 640,000 per rental day in the profit figure.</p>`;
