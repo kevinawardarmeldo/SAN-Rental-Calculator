@@ -299,7 +299,11 @@ function bootstrap_(user) {
     vendorServices: read_('VendorServices').map(v => admin ? v : Object.assign(omit_(v, ['cost']), { client_price: withAllow_(v.client_price, defAllow_(set)) })),
     clients: read_('Clients'),
     quotes: read_('Quotes').map(q => admin ? q : omit_(q, QUOTE_COST_KEYS)),
-    deliveryOrders: read_('DeliveryOrders').map(d => ({ id: d.id, quote_id: d.quote_id, number: d.number, status: d.status }))
+    deliveryOrders: (function () {
+      const qn = {};
+      read_('Quotes').forEach(x => { qn[x.id] = x.number; });
+      return read_('DeliveryOrders').map(d => ({ id: d.id, quote_id: d.quote_id, number: qn[d.quote_id] || d.number, status: d.status }));
+    })()
   };
   if (admin) {
     out.users = read_('Users');
@@ -346,6 +350,14 @@ function saveQuote_(p, user) {
   TABLES.Quotes.forEach(k => { q[k] = inQ[k] === undefined ? '' : inQ[k]; });
   if (old) {
     q.id = old.id; q.number = old.number; q.created_by = old.created_by; q.date = old.date || today_();
+    // Admin can change the quote number (e.g. to match the parent company's app). It must stay unique.
+    const want = String(inQ.number === undefined ? '' : inQ.number).trim();
+    if (admin && want && want !== String(old.number)) {
+      if (want.length > 60) throw new Error('The quote number is too long (60 characters at most).');
+      const clash = quotes.find(x => x.id !== old.id && String(x.number).trim().toLowerCase() === want.toLowerCase());
+      if (clash) throw new Error('Quote number ' + want + ' is already used by ' + (clash.client_name || 'another quote') + (clash.event_name ? ' · ' + clash.event_name : '') + '.');
+      q.number = want;
+    }
   } else {
     q.id = newId_('Q'); q.number = nextNumber_(quotes, set.quote_prefix || 'SAN-Q');
     q.created_by = user.email; q.date = today_();
@@ -473,6 +485,11 @@ function saveQuote_(p, user) {
   q.updated_at = nowIso_();
 
   if (old) quotes[quotes.indexOf(old)] = q; else quotes.push(q);
+  // The delivery order always carries its quotation's number.
+  if (old && old.number !== q.number) {
+    const dos = read_('DeliveryOrders');
+    if (dos.some(d => d.quote_id === q.id)) writeAll_('DeliveryOrders', dos.map(d => d.quote_id === q.id ? Object.assign(d, { number: q.number }) : d));
+  }
   writeAll_('Quotes', quotes);
   writeAll_('QuoteLines', allLines.filter(l => l.quote_id !== q.id).concat(lines));
   return strip_(q, lines, user);
@@ -594,6 +611,7 @@ function getDO_(quoteId) {
   if (!q) throw new Error('Quote not found.');
   const d = read_('DeliveryOrders').find(x => x.quote_id === quoteId);
   if (!d) return { quote: quoteInfo_(q), do: null, lines: [], units: [], busy: {} };
+  d.number = q.number; // DO number = quotation number (older DOs had their own number)
   const lines = read_('DOLines').filter(l => l.do_id === d.id).sort((a, b) => num_(a.sort) - num_(b.sort));
   const models = {};
   lines.forEach(l => { models[l.equipment_id] = 1; });
@@ -613,7 +631,7 @@ function createDO_(quoteId) {
   const units = read_('Units').filter(u => String(u.status || 'Available') === 'Available');
   const busy = busyUnits_(q, null);
   const used = {};
-  const d = { id: newId_('D'), quote_id: q.id, number: nextNumber_(dos, set.do_prefix || 'SAN-DO'), date: today_(),
+  const d = { id: newId_('D'), quote_id: q.id, number: q.number, date: today_(),
     loadin: q.start_date ? q.start_date + 'T07:00' : '', return_due: q.end_date || q.start_date || '',
     status: 'Prepared', notes: '', updated_at: nowIso_() };
   const lines = [];

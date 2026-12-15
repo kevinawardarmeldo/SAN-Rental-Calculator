@@ -477,7 +477,7 @@ function renderEditor() {
   const tx = ppnDefaults();
   main.innerHTML = `
   <div class="row between">
-    <div><div class="small muted">${saved ? esc(q.number) : 'New quote'} · <span class="chip ${esc(q.status)}">${esc(q.status)}</span>
+    <div><div class="small muted"><span id="qnumBox">${saved ? esc(q.number) + (isAdmin() ? ' <button class="btn link" data-a="editnum" style="font-size:12px">Edit</button>' : '') : 'New quote'}</span> · <span class="chip ${esc(q.status)}">${esc(q.status)}</span>
       ${truthy(q.discount_approved) ? '' : ' <span class="chip warn">discount needs Admin approval</span>'}</div>
       <h1 style="margin-top:4px">${esc(q.event_name || 'Untitled event')}${q.client_name ? ' · ' + esc(q.client_name) : ''}</h1></div>
     <div class="row">
@@ -678,6 +678,7 @@ function bindEditor() {
   main.oninput = e => {
     const t = e.target;
     if (t.classList.contains('eqq')) return showEqResults(t.dataset.sid);
+    if (t.id === 'qnumIn') { S.Q.quote.number = t.value; setDirty(); return; }
     if (t.dataset.sk === 'name') { S.Q.sections[+t.dataset.sec].name = t.value; syncSections(); setDirty(); return; }
     if (t.dataset.sk === 'lot') { S.Q.sections[+t.dataset.sec].lot = t.checked; syncSections(); setDirty(); return; }
     if (t.dataset.f) {
@@ -776,6 +777,10 @@ function bindEditor() {
     }
     if (act === 'lang') { S.Q.quote.lang = b.dataset.v; setDirty(); $$('[data-a="lang"]').forEach(x => x.classList.toggle('on', x === b)); return; }
     if (act === 'custom') { L.push({ id: '', kind: 'custom', ref_id: '', section_id: b.dataset.sid, description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0, allowance_pct: defAllow() }); regroup(); setDirty(); drawLines(); return; }
+    if (act === 'editnum') {
+      $('#qnumBox').innerHTML = `<input id="qnumIn" value="${esc(S.Q.quote.number)}" aria-label="Quote number" style="height:30px;width:240px;font-size:13px"> <span class="small muted">Save to apply. Must be unique.</span>`;
+      const inp = $('#qnumIn'); inp.focus(); inp.select(); return;
+    }
     if (act === 'save') return saveQuote(b);
     if (act === 'print') { if (S.dirty) { toast('Save the quote first.'); return; } return openQuotation(); }
     if (act === 'export') { if (S.dirty) { toast('Save the quote first.'); return; } return exportQuote(); }
@@ -863,6 +868,7 @@ async function saveNewClient(btn) {
 async function saveQuote(btn) {
   const q = S.Q.quote;
   if (!q.client_id && !q.client_name) { toast('Choose a client first.', 'err'); return; }
+  if (q.id && !String(q.number || '').trim()) { toast('The quote number cannot be empty.', 'err'); return; }
   const bad = S.Q.lines.find(l => l.kind === 'custom' && !String(l.description).trim());
   if (bad) { toast('Give every custom line a description.', 'err'); return; }
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -1039,7 +1045,7 @@ function printDO() {
   const lt = String(d.loadin || '').replace('T', ' ');
   openPrint(`<div class="doc">
     <div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start">${companyHead(st)}
-      <div style="text-align:right"><h1>Delivery Order</h1><div class="small muted">${esc(d.number)} · ref. ${esc(q.number)}<br>${fdate(d.date)}</div></div></div>
+      <div style="text-align:right"><h1>Delivery Order</h1><div class="small muted">No. ${esc(q.number)}<br>${fdate(d.date)}</div></div></div>
     <div class="info three"><div><div class="lbl">Client</div>${esc(q.client_name)}</div>
       <div><div class="lbl">Venue · load-in</div>${esc(q.venue || q.event_name)}<br>${lt ? fdate(lt.slice(0, 10)) + ' ' + esc(lt.slice(11, 16)) : ''}</div>
       <div><div class="lbl">Return due</div>${fdate(d.return_due)}</div></div>
@@ -1199,7 +1205,7 @@ const SETTINGS_FIELDS = [
   ['logo_url', 'Company logo (shown on quotations and delivery orders)', 'logo'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
   ['ppn_rate', 'PPN rate, % of the client price (new quotes)', 'ppn'],
   ['allowance_pct', 'Default allowance for tax & incidentals, % (margin on crew, service, vendor lines; cost buffer on subcon rent)', 'pct'],
-  ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
+  ['quote_prefix', 'Automatic quote number prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
   ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
 /* Logo: an uploaded image is stored in the Settings tab as a small data URL; a pasted Google Drive share link is
    turned into a direct image link (works only when the file is shared as "Anyone with the link"). */
