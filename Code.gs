@@ -28,7 +28,7 @@ const TABLES = {
   Quotes: ['id', 'number', 'date', 'client_id', 'client_name', 'event_name', 'venue', 'start_date', 'end_date',
     'event_days', 'crew_days', 'segment_id', 'margin_pct', 'discount_pct', 'discount_approved', 'lang', 'status',
     'notes', 'created_by', 'updated_by', 'updated_at', 'subtotal_client', 'discount_amount', 'client_price',
-    'total_cost', 'profit', 'total_watt'],
+    'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services'],
   QuoteLines: ['id', 'quote_id', 'sort', 'kind', 'ref_id', 'description', 'description_id', 'basis', 'qty', 'rate',
     'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt'],
   DeliveryOrders: ['id', 'quote_id', 'number', 'date', 'loadin', 'return_due', 'status', 'notes', 'updated_at'],
@@ -331,6 +331,9 @@ function saveQuote_(p, user) {
   q.margin_pct = Math.min(0.9, Math.max(0, num_(q.margin_pct)));
   q.discount_pct = Math.min(1, Math.max(0, num_(q.discount_pct)));
   if (q.end_date && q.start_date && String(q.end_date) < String(q.start_date)) q.end_date = q.start_date;
+  // Quotation layout: show a section as one "1 lot" price. Crew & other defaults to lot, equipment to itemized.
+  q.lot_equipment = truthy_(q.lot_equipment) ? 'TRUE' : 'FALSE';
+  q.lot_services = (q.lot_services === '' || q.lot_services === undefined || q.lot_services === null || truthy_(q.lot_services)) ? 'TRUE' : 'FALSE';
 
   // Discount approval: Admin saves are approved. A Sales discount above the segment default needs an Admin.
   const segDisc = num_((segMap[q.segment_id] || {}).discount_pct);

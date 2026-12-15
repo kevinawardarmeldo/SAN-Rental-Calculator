@@ -393,7 +393,7 @@ async function copyQuote(id) {
 function newQuote() {
   return { id: '', number: '', status: 'Draft', lang: S.boot.settings.default_lang === 'id' ? 'id' : 'en', segment_id: '',
     margin_pct: 0, discount_pct: 0, event_days: 1, crew_days: 1, start_date: '', end_date: '', client_id: '', client_name: '',
-    event_name: '', venue: '', notes: '', discount_approved: 'TRUE' };
+    event_name: '', venue: '', notes: '', discount_approved: 'TRUE', lot_equipment: 'FALSE', lot_services: 'TRUE' };
 }
 async function viewQuote(id) {
   const main = $('#main');
@@ -493,7 +493,8 @@ function renderEditor() {
   <div class="ed">
     <div class="left">
       <section class="card">
-        <div class="row between" style="margin-bottom:10px"><h2>Equipment <span class="small muted" style="font-family:Inter;font-weight:400">rate × event days</span></h2></div>
+        <div class="row between" style="margin-bottom:10px"><h2>Equipment <span class="small muted" style="font-family:Inter;font-weight:400">rate × event days</span></h2>
+          <label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" data-f="lot_equipment" style="width:18px;height:18px" ${lotOn(q, 'lot_equipment') ? 'checked' : ''}> Show as 1 lot on quotation</label></div>
         <div class="row" style="margin-bottom:10px">
           <div class="picker"><input id="eqq" placeholder="Search equipment to add (brand, model, type)" style="width:100%" autocomplete="off" aria-label="Search equipment"><div class="res" id="eqres" hidden></div></div>
           <select id="eqcat" aria-label="Category"><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
@@ -502,7 +503,8 @@ function renderEditor() {
         <tbody id="eqlines"></tbody></table></div>
       </section>
       <section class="card">
-        <h2 style="margin-bottom:10px">Crew, transport &amp; other</h2>
+        <div class="row between" style="margin-bottom:10px"><h2>Crew, transport &amp; other</h2>
+          <label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" data-f="lot_services" style="width:18px;height:18px" ${lotOn(q, 'lot_services') ? 'checked' : ''}> Show as 1 lot on quotation</label></div>
         <div class="row" style="margin-bottom:10px">
           <select id="addsv" aria-label="Add crew or service"><option value="">+ Crew / service…</option>${B.services.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${fmt(s.client_rate)} / ${s.basis === 'day' ? 'day' : 'event'})</option>`).join('')}</select>
           <select id="addvs" aria-label="Add vendor service"><option value="">+ Vendor service…</option>${B.vendorServices.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.vendor_id ? ' · ' + esc(vendorName(s.vendor_id)) : ''} (${fmt(s.client_price)})</option>`).join('')}</select>
@@ -518,6 +520,8 @@ function renderEditor() {
   bindEditor();
 }
 
+/* Quotation layout switches. Blank (quotes made before this option) means: crew & other as lot, equipment itemized. */
+function lotOn(q, k) { const v = q[k]; if (v === '' || v == null) return k === 'lot_services'; return truthy(v); }
 function lineIdx(kindFilter) { return S.Q.lines.map((l, i) => i).filter(i => kindFilter(S.Q.lines[i])); }
 function drawLines() {
   const a = isAdmin(), L = S.Q.lines;
@@ -607,6 +611,7 @@ function bindEditor() {
     if (t.dataset.f) {
       const k = t.dataset.f;
       if (['client_id', 'segment_id', 'status', 'start_date', 'end_date'].includes(k)) return; // handled on change
+      if (t.type === 'checkbox') { S.Q.quote[k] = t.checked ? 'TRUE' : 'FALSE'; setDirty(); return; }
       S.Q.quote[k] = t.hasAttribute('data-pct') ? n(t.value) / 100 : t.value;
       setDirty();
       if (['event_days', 'crew_days', 'margin_pct', 'discount_pct'].includes(k)) refreshCalc();
@@ -767,10 +772,10 @@ async function saveQuote(btn) {
 const TXT = {
   en: { title: 'Quotation', no: 'No.', date: 'Date', valid: 'Valid until', to: 'To', event: 'Event', venue: 'Venue', when: 'Date',
     item: 'Item', qty: 'Qty', days: 'Days', rate: 'Rate', total: 'Total', equipment: 'Equipment', services: 'Crew, transport & other',
-    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', day: 'day', days_: 'days', power: 'Total power' },
+    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', lot: 'lot', day: 'day', days_: 'days', power: 'Total power' },
   id: { title: 'Penawaran Harga', no: 'No.', date: 'Tanggal', valid: 'Berlaku sampai', to: 'Kepada', event: 'Acara', venue: 'Lokasi', when: 'Tanggal acara',
     item: 'Uraian', qty: 'Jml', days: 'Hari', rate: 'Harga', total: 'Total', equipment: 'Peralatan', services: 'Kru, transportasi & lainnya',
-    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', day: 'hari', days_: 'hari', power: 'Total daya' }
+    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
 };
 function companyHead(st) {
   return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(st.logo_url)}" alt="" style="height:44px">` : ''}
@@ -794,6 +799,11 @@ function openQuotation() {
     return `<tr><td>${esc(desc(l))}</td><td class="r">${n(l.qty)}</td><td class="r">${cl.days}</td><td class="r">${fmt(cl.unit)}</td><td class="r">${fmt(cl.total)}</td></tr>`; };
   const eq = lines.map((l, i) => i).filter(i => lines[i].kind === 'equipment');
   const sv = lines.map((l, i) => i).filter(i => lines[i].kind !== 'equipment');
+  const lotBlock = (idx, title) => {
+    const sum = idx.reduce((a, i) => a + c.lines[i].total, 0);
+    const items = idx.map(i => { const l = lines[i]; return `<div>· ${esc(desc(l))}${n(l.qty) > 1 ? ' × ' + n(l.qty) : ''}</div>`; }).join('');
+    return `<tr><td><b>${title}</b><div class="small" style="margin-top:4px;line-height:1.55;color:#374151">${items}</div></td><td class="r" style="vertical-align:top">1 ${T.lot}</td><td></td><td></td><td class="r" style="vertical-align:top">${fmt(sum)}</td></tr>`;
+  };
   const head = `<thead><tr><th style="width:52%">${T.item}</th><th class="r" style="width:8%">${T.qty}</th><th class="r" style="width:8%">${T.days}</th><th class="r" style="width:15%">${T.rate}</th><th class="r" style="width:17%">${T.total}</th></tr></thead>`;
   const validUntil = q.date ? addDays(String(q.date).slice(0, 10), n(st.quote_validity_days) || 14) : '';
   const terms = lang === 'id' ? st.terms_id : st.terms_en;
@@ -803,8 +813,8 @@ function openQuotation() {
       <div style="text-align:right"><h1>${T.title}</h1><div class="small muted">${T.no} ${esc(q.number)}<br>${T.date}: ${fdate(q.date, lang)}${validUntil ? '<br>' + T.valid + ': ' + fdate(validUntil, lang) : ''}</div></div></div>
     <div class="info"><div><div class="lbl">${T.to}</div>${esc(q.client_name)}${clientLine(q.client_id)}</div>
       <div><div class="lbl">${T.event}</div>${esc(q.event_name)}${q.venue ? '<br>' + esc(q.venue) : ''}<br>${frange(q.start_date, q.end_date, lang)}</div></div>
-    ${eq.length ? `<div class="lbl" style="margin:6px 0 2px">${T.equipment}</div><table class="t">${head}<tbody>${eq.map(row).join('')}</tbody></table>` : ''}
-    ${sv.length ? `<div class="lbl" style="margin:14px 0 2px">${T.services}</div><table class="t">${head}<tbody>${sv.map(row).join('')}</tbody></table>` : ''}
+    ${eq.length ? `<div class="lbl" style="margin:6px 0 2px">${T.equipment}</div><table class="t">${head}<tbody>${lotOn(q, 'lot_equipment') ? lotBlock(eq, T.equipment) : eq.map(row).join('')}</tbody></table>` : ''}
+    ${sv.length ? `<div class="lbl" style="margin:14px 0 2px">${T.services}</div><table class="t">${head}<tbody>${lotOn(q, 'lot_services') ? lotBlock(sv, T.services) : sv.map(row).join('')}</tbody></table>` : ''}
     <table class="t" style="margin-top:10px"><tbody>
       ${c.discount ? `<tr><td style="width:66%"></td><td>${T.subtotal}</td><td class="r">${fmt(c.subtotalClient)}</td></tr>
       <tr><td></td><td>${T.discount} ${pctStr(c.discountPct)}</td><td class="r">− ${fmt(c.discount)}</td></tr>` : ''}
