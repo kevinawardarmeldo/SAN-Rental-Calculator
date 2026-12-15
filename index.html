@@ -170,32 +170,40 @@ function calcQuote(q, lines) {
   const m = Math.min(0.9, Math.max(0, n(q.margin_pct)));
   const d = Math.min(1, Math.max(0, n(q.discount_pct)));
   const r = { equipBase: 0, manBase: 0, evBase: 0, subtotalBase: 0, subtotalClient: 0, discount: 0, price: 0,
-    costMan: 0, costEvent: 0, costSubcon: 0, costLease: 0, totalCost: 0, profit: 0, profitPct: 0, watt: 0,
+    costMan: 0, costEvent: 0, costSubcon: 0, costLease: 0, costAllow: 0, totalCost: 0, profit: 0, profitPct: 0, watt: 0,
     lines: [], eventDays: ed, crewDays: cd, margin: m, discountPct: d };
   (lines || []).forEach(l => {
     const qty = n(l.qty), rate = n(l.rate);
+    // Allowance (tax & incidentals): margin-style uplift on crew/service/vendor/custom lines, counted as cost.
+    // On equipment it only buffers the subcon rent cost; the client rate stays the catalog rate.
+    const a = Math.min(0.9, Math.max(0, n(l.allowance_pct)));
     const days = l.kind === 'equipment' ? ed : (l.basis === 'day' ? cd : 1);
-    const unit = Math.round(rate / (1 - m));
+    const ra = l.kind === 'equipment' ? rate : Math.round(rate / (1 - a));
+    const unit = Math.round(ra / (1 - m));
     const total = qty * unit * days;
     r.subtotalClient += total;
     if (l.kind === 'equipment') {
+      const subRent = n(l.subcon_qty) * n(l.subcon_cost) * ed;
       r.equipBase += qty * rate * days;
       r.costLease += n(l.own_qty) * n(l.lease_day) * ed;
-      r.costSubcon += n(l.subcon_qty) * n(l.subcon_cost) * ed;
+      r.costSubcon += subRent;
+      r.costAllow += Math.round(subRent * a / (1 - a));
       r.watt += qty * n(l.watt);
     } else if (l.basis === 'day') {
-      r.manBase += qty * rate * days;
+      r.manBase += qty * ra * days;
       r.costMan += qty * n(l.cost) * days;
+      r.costAllow += qty * (ra - rate) * days;
     } else {
-      r.evBase += qty * rate;
+      r.evBase += qty * ra;
       r.costEvent += qty * n(l.cost);
+      r.costAllow += qty * (ra - rate);
     }
-    r.lines.push({ days: days, unit: unit, total: total });
+    r.lines.push({ days: days, unit: unit, total: total, ra: ra });
   });
   r.subtotalBase = r.equipBase + r.manBase + r.evBase;
   r.discount = Math.round(r.subtotalClient * d);
   r.price = r.subtotalClient - r.discount;
-  r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease;
+  r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
   return r;
@@ -510,7 +518,7 @@ function renderEditor() {
           <select id="addvs" aria-label="Add vendor service"><option value="">+ Vendor service…</option>${B.vendorServices.filter(s => truthy(s.active)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.vendor_id ? ' · ' + esc(vendorName(s.vendor_id)) : ''} (${fmt(s.client_price)})</option>`).join('')}</select>
           <button class="btn sm" data-a="custom">+ Custom line</button>
         </div>
-        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:96px">Basis</th><th class="r" style="width:76px">Qty</th><th class="r" style="width:120px">Rate</th>${a ? '<th class="r" style="width:110px">Cost</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
+        <div class="tw"><table class="t"><thead><tr><th style="min-width:180px">Item</th><th style="width:96px">Basis</th><th class="r" style="width:76px">Qty</th><th class="r" style="width:120px">Rate</th>${a ? '<th class="r" style="width:110px">Cost</th><th class="r" style="width:84px" title="Allowance for tax &amp; incidentals, added to the client rate and counted as cost">Allow. %</th>' : ''}<th class="r" style="width:120px">Total</th><th style="width:36px"></th></tr></thead>
         <tbody id="svlines"></tbody></table></div>
       </section>
     </div>
@@ -521,6 +529,8 @@ function renderEditor() {
 }
 
 /* Quotation layout switches. Blank (quotes made before this option) means: crew & other as lot, equipment itemized. */
+/* Allowance (tax & incidentals). Admin lines carry it; Sales already receives rates with it folded in. */
+function defAllow() { if (!isAdmin()) return 0; const v = S.boot.settings.allowance_pct; return (v === undefined || v === '') ? 0.1 : n(v); }
 function lotOn(q, k) { const v = q[k]; if (v === '' || v == null) return k === 'lot_services'; return truthy(v); }
 function lineIdx(kindFilter) { return S.Q.lines.map((l, i) => i).filter(i => kindFilter(S.Q.lines[i])); }
 function drawLines() {
@@ -541,7 +551,9 @@ function drawLines() {
         <div id="warn-${i}">${stockNote(l)}</div>
         <div class="row" id="vend-${i}" style="margin-top:6px;${n(l.subcon_qty) ? '' : 'display:none'}"><span class="small muted">Subcon from</span>
           <select data-l="${i}" data-k="vendor_id" style="width:200px" aria-label="Subcon vendor">${vendorOpts(l.vendor_id)}</select>
-          ${a ? `<span class="small muted">cost / unit / day</span><input class="num" type="number" min="0" step="5000" style="width:130px" data-l="${i}" data-k="subcon_cost" value="${n(l.subcon_cost)}" aria-label="Subcon cost per unit per day">` : ''}</div>
+          ${a ? `<span class="small muted">cost / unit / day</span><input class="num" type="number" min="0" step="5000" style="width:130px" data-l="${i}" data-k="subcon_cost" value="${n(l.subcon_cost)}" aria-label="Subcon cost per unit per day">
+          <span class="small muted">allowance %</span><input class="num" type="number" min="0" max="90" step="1" style="width:70px" data-l="${i}" data-k="allowance_pct" data-pct value="${pctVal(l.allowance_pct)}" aria-label="Allowance percent on subcon rent">` : ''}</div>
+        ${a ? `<div id="loss-${i}">${subconLoss(l)}</div>` : ''}
       </td></tr>`;
   }).join('') : `<tr><td colspan="${a ? 7 : 6}" class="muted" style="padding:16px">No equipment yet. Search above to add.</td></tr>`;
 
@@ -553,13 +565,19 @@ function drawLines() {
       <td>${custom ? `<select data-l="${i}" data-k="basis" aria-label="Basis"><option value="event" ${l.basis !== 'day' ? 'selected' : ''}>/ event</option><option value="day" ${l.basis === 'day' ? 'selected' : ''}>/ crew day</option></select>` : (l.basis === 'day' ? '/ crew day' : '/ event')}</td>
       <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
       <td class="r">${a || custom ? `<input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate">` : fmt(l.rate)}</td>
-      ${a ? `<td class="r"><input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="cost" value="${n(l.cost)}" aria-label="Cost"></td>` : ''}
+      ${a ? `<td class="r"><input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="cost" value="${n(l.cost)}" aria-label="Cost"></td>
+      <td class="r"><input class="num" type="number" min="0" max="90" step="1" data-l="${i}" data-k="allowance_pct" data-pct value="${pctVal(l.allowance_pct)}" aria-label="Allowance percent"></td>` : ''}
       <td class="r" id="tot-${i}"></td>
       <td><button class="btn link danger" data-a="rm" data-i="${i}" aria-label="Remove line">×</button></td></tr>`;
-  }).join('') : `<tr><td colspan="${a ? 7 : 6}" class="muted" style="padding:16px">Add crew, transport, rigging, genset or a custom line.</td></tr>`;
+  }).join('') : `<tr><td colspan="${a ? 8 : 6}" class="muted" style="padding:16px">Add crew, transport, rigging, genset or a custom line.</td></tr>`;
   refreshCalc();
 }
 
+function subconLoss(l) {
+  if (!isAdmin() || !n(l.subcon_qty) || !n(l.subcon_cost)) return '';
+  const a = Math.min(0.9, Math.max(0, n(l.allowance_pct))), need = Math.round(n(l.subcon_cost) / (1 - a));
+  return n(l.rate) < need ? `<div class="warn" style="margin-top:6px">Losing money on subcon units: catalog rate ${fmt(l.rate)} is below subcon cost + allowance (${fmt(need)} per unit per day).</div>` : '';
+}
 function updateLine(i) {
   const l = S.Q.lines[i]; if (!l || l.kind !== 'equipment') return;
   const own = $('#own-' + i); if (own && document.activeElement !== own) own.value = n(l.own_qty);
@@ -567,6 +585,7 @@ function updateLine(i) {
   const note = stockNote(l);
   const w = $('#warn-' + i); if (w) w.innerHTML = note;
   const v = $('#vend-' + i); if (v) v.style.display = n(l.subcon_qty) ? '' : 'none';
+  const lo = $('#loss-' + i); if (lo) lo.innerHTML = subconLoss(l);
   const r = $('#subrow-' + i); if (r) r.hidden = !(n(l.subcon_qty) || /class="warn"/.test(note));
 }
 function updateAllLines() { if (!$('#eqlines')) return; S.Q.lines.forEach((l, i) => updateLine(i)); refreshCalc(); }
@@ -577,7 +596,7 @@ function refreshCalc() {
   lines.forEach((l, i) => {
     const el = $('#tot-' + i); if (!el) return;
     const days = c.lines[i].days;
-    el.innerHTML = fmt(n(l.qty) * n(l.rate) * days) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
+    el.innerHTML = fmt(n(l.qty) * c.lines[i].ra * days) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
   });
   const seg = byId(S.boot.segments, q.segment_id) || {};
   const overSeg = n(q.discount_pct) > n(seg.discount_pct) + 1e-9;
@@ -596,6 +615,7 @@ function refreshCalc() {
     <div class="ln"><span>Per-event &amp; vendor cost</span><span>${fmt(c.costEvent)}</span></div>
     <div class="ln"><span>Subcon equipment rent</span><span>${fmt(c.costSubcon)}</span></div>
     <div class="ln"><span>Equipment lease cost</span><span>${fmt(c.costLease)}</span></div>
+    <div class="ln"><span>Allowance: tax &amp; incidentals</span><span>${fmt(c.costAllow)}</span></div>
     <div class="ln tot"><span>Total cost</span><span>${fmt(c.totalCost)}</span></div>
     <div class="ln" style="font-weight:700"><span>Profit</span><span style="color:${c.profit < 0 ? '#B91C1C' : 'var(--ok)'}">${fmt(c.profit)} · ${(c.profitPct * 100).toFixed(1)}%</span></div>` : ''}
     <div class="ln small muted" style="margin-top:6px"><span>Total power (RMS)</span><span>${fmt(c.watt)} W</span></div>
@@ -620,6 +640,7 @@ function bindEditor() {
     if (t.dataset.l != null) {
       const i = +t.dataset.l, k = t.dataset.k, l = S.Q.lines[i];
       if (k === 'description' || k === 'description_id' || k === 'vendor_id' || k === 'basis') l[k] = t.value;
+      else if (t.hasAttribute('data-pct')) l[k] = Math.min(0.9, Math.max(0, n(t.value) / 100));
       else l[k] = n(t.value);
       if (l.kind === 'equipment' && k === 'qty') autoSplit(l);
       if (l.kind === 'equipment' && k === 'own_qty') { l.own_qty = Math.min(n(l.qty), Math.max(0, n(t.value))); l.subcon_qty = n(l.qty) - l.own_qty; }
@@ -667,7 +688,7 @@ function bindEditor() {
     if (act === 'addeq') { addEquipment(b.dataset.id); return; }
     if (act === 'rm') { S.Q.lines.splice(+b.dataset.i, 1); setDirty(); drawLines(); return; }
     if (act === 'lang') { S.Q.quote.lang = b.dataset.v; setDirty(); $$('[data-a="lang"]').forEach(x => x.classList.toggle('on', x === b)); return; }
-    if (act === 'custom') { S.Q.lines.push({ id: '', kind: 'custom', ref_id: '', description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0 }); setDirty(); drawLines(); return; }
+    if (act === 'custom') { S.Q.lines.push({ id: '', kind: 'custom', ref_id: '', description: '', description_id: '', basis: 'event', qty: 1, rate: 0, cost: 0, allowance_pct: defAllow() }); setDirty(); drawLines(); return; }
     if (act === 'save') return saveQuote(b);
     if (act === 'print') { if (S.dirty) { toast('Save the quote first.'); return; } return openQuotation(); }
     if (act === 'export') { if (S.dirty) { toast('Save the quote first.'); return; } return exportQuote(); }
@@ -707,7 +728,7 @@ function addEquipment(id) {
   if (ex) { ex.qty = n(ex.qty) + 1; autoSplit(ex); }
   else {
     const l = { id: '', kind: 'equipment', ref_id: id, description: eqName(e), description_id: eqName(e), basis: 'day', qty: 1,
-      rate: n(e.rate), lease_day: n(e.lease_day), watt: n(e.watt), subcon_cost: n(e.subcon_cost_day), vendor_id: '' };
+      rate: n(e.rate), lease_day: n(e.lease_day), watt: n(e.watt), subcon_cost: n(e.subcon_cost_day), vendor_id: '', allowance_pct: defAllow() };
     autoSplit(l); S.Q.lines.push(l);
   }
   S.dirty = true; drawLines();
@@ -716,13 +737,13 @@ function addEquipment(id) {
 function addService(id) {
   const s = byId(S.boot.services, id); if (!s) return;
   S.Q.lines.push({ id: '', kind: 'service', ref_id: id, description: s.name, description_id: s.name_id || s.name,
-    basis: s.basis === 'day' ? 'day' : 'event', qty: 1, rate: n(s.client_rate), cost: n(s.cost_rate) });
+    basis: s.basis === 'day' ? 'day' : 'event', qty: 1, rate: n(s.client_rate), cost: n(s.cost_rate), allowance_pct: defAllow() });
   S.dirty = true; drawLines();
 }
 function addVendorService(id) {
   const s = byId(S.boot.vendorServices, id); if (!s) return;
   S.Q.lines.push({ id: '', kind: 'vendor', ref_id: id, description: s.name, description_id: s.name_id || s.name,
-    basis: 'event', qty: 1, rate: n(s.client_price), cost: n(s.cost), vendor_id: s.vendor_id });
+    basis: 'event', qty: 1, rate: n(s.client_price), cost: n(s.cost), vendor_id: s.vendor_id, allowance_pct: defAllow() });
   S.dirty = true; drawLines();
 }
 function newClientForm() {
@@ -1076,6 +1097,7 @@ function viewUnits() {
 const SETTINGS_FIELDS = [
   ['company_name', 'Company name'], ['company_address', 'Address'], ['company_phone', 'Phone'], ['company_email', 'Email'],
   ['logo_url', 'Logo image URL (optional)'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
+  ['allowance_pct', 'Default allowance for tax & incidentals, % (margin on crew, service, vendor lines; cost buffer on subcon rent)', 'pct'],
   ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
   ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
 function viewSettings() {
@@ -1086,7 +1108,7 @@ function viewSettings() {
   ${SETTINGS_FIELDS.map(([k, l, t]) => `<label class="fld" ${t === 'area' ? 'style="grid-column:1/-1"' : ''}>${esc(l)}${
     t === 'area' ? `<textarea data-s="${k}" rows="5">${esc(st[k])}</textarea>` :
     t === 'lang' ? `<select data-s="${k}"><option value="en" ${st[k] !== 'id' ? 'selected' : ''}>English</option><option value="id" ${st[k] === 'id' ? 'selected' : ''}>Indonesian</option></select>` :
-    `<input data-s="${k}" ${t === 'pct' ? 'type="number" step="0.01" data-pct' : t === 'num' ? 'type="number"' : ''} value="${esc(t === 'pct' ? pctVal(st[k]) : st[k])}">`}</label>`).join('')}
+    `<input data-s="${k}" ${t === 'pct' ? 'type="number" step="0.01" data-pct' : t === 'num' ? 'type="number"' : ''} value="${esc(t === 'pct' ? pctVal(k === 'allowance_pct' && (st[k] === undefined || st[k] === '') ? 0.1 : st[k]) : st[k])}">`}</label>`).join('')}
   </section>
   <p class="small muted" style="margin:0">Lease cost example: 0.8% means a unit bought for 80,000,000 costs 640,000 per rental day in the profit figure.</p>`;
   main.oninput = () => { S.dirty = true; };

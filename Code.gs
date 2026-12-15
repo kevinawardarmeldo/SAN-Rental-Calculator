@@ -30,7 +30,7 @@ const TABLES = {
     'notes', 'created_by', 'updated_by', 'updated_at', 'subtotal_client', 'discount_amount', 'client_price',
     'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services'],
   QuoteLines: ['id', 'quote_id', 'sort', 'kind', 'ref_id', 'description', 'description_id', 'basis', 'qty', 'rate',
-    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt'],
+    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct'],
   DeliveryOrders: ['id', 'quote_id', 'number', 'date', 'loadin', 'return_due', 'status', 'notes', 'updated_at'],
   DOLines: ['id', 'do_id', 'equipment_id', 'description', 'unit_id', 'serial', 'source', 'vendor_id', 'out_ok',
     'back_ok', 'condition_back', 'sort']
@@ -43,7 +43,11 @@ const ADMIN_TABLES = ['Users', 'Settings', 'Categories', 'Equipment', 'Units', '
 const SHARED_TABLES = ['Clients'];
 const STATUSES = ['Draft', 'Sent', 'Won', 'Lost', 'Cancelled'];
 const QUOTE_COST_KEYS = ['total_cost', 'profit'];
-const LINE_COST_KEYS = ['cost', 'subcon_cost', 'lease_day'];
+const LINE_COST_KEYS = ['cost', 'subcon_cost', 'lease_day', 'allowance_pct'];
+const SALES_HIDDEN_SETTINGS = ['lease_pct', 'allowance_pct'];
+const DEFAULT_ALLOWANCE = 0.1;
+function defAllow_(set) { return (set.allowance_pct === undefined || set.allowance_pct === '') ? DEFAULT_ALLOWANCE : Math.min(0.9, Math.max(0, num_(set.allowance_pct))); }
+function withAllow_(rate, a) { return Math.round(num_(rate) / (1 - Math.min(0.9, Math.max(0, num_(a))))); }
 
 /* ---------------- HTTP entry points ---------------- */
 
@@ -219,32 +223,40 @@ function calcQuote(q, lines) {
   const m = Math.min(0.9, Math.max(0, n(q.margin_pct)));
   const d = Math.min(1, Math.max(0, n(q.discount_pct)));
   const r = { equipBase: 0, manBase: 0, evBase: 0, subtotalBase: 0, subtotalClient: 0, discount: 0, price: 0,
-    costMan: 0, costEvent: 0, costSubcon: 0, costLease: 0, totalCost: 0, profit: 0, profitPct: 0, watt: 0,
+    costMan: 0, costEvent: 0, costSubcon: 0, costLease: 0, costAllow: 0, totalCost: 0, profit: 0, profitPct: 0, watt: 0,
     lines: [], eventDays: ed, crewDays: cd, margin: m, discountPct: d };
   (lines || []).forEach(l => {
     const qty = n(l.qty), rate = n(l.rate);
+    // Allowance (tax & incidentals): margin-style uplift on crew/service/vendor/custom lines, counted as cost.
+    // On equipment it only buffers the subcon rent cost; the client rate stays the catalog rate.
+    const a = Math.min(0.9, Math.max(0, n(l.allowance_pct)));
     const days = l.kind === 'equipment' ? ed : (l.basis === 'day' ? cd : 1);
-    const unit = Math.round(rate / (1 - m));
+    const ra = l.kind === 'equipment' ? rate : Math.round(rate / (1 - a));
+    const unit = Math.round(ra / (1 - m));
     const total = qty * unit * days;
     r.subtotalClient += total;
     if (l.kind === 'equipment') {
+      const subRent = n(l.subcon_qty) * n(l.subcon_cost) * ed;
       r.equipBase += qty * rate * days;
       r.costLease += n(l.own_qty) * n(l.lease_day) * ed;
-      r.costSubcon += n(l.subcon_qty) * n(l.subcon_cost) * ed;
+      r.costSubcon += subRent;
+      r.costAllow += Math.round(subRent * a / (1 - a));
       r.watt += qty * n(l.watt);
     } else if (l.basis === 'day') {
-      r.manBase += qty * rate * days;
+      r.manBase += qty * ra * days;
       r.costMan += qty * n(l.cost) * days;
+      r.costAllow += qty * (ra - rate) * days;
     } else {
-      r.evBase += qty * rate;
+      r.evBase += qty * ra;
       r.costEvent += qty * n(l.cost);
+      r.costAllow += qty * (ra - rate);
     }
-    r.lines.push({ days: days, unit: unit, total: total });
+    r.lines.push({ days: days, unit: unit, total: total, ra: ra });
   });
   r.subtotalBase = r.equipBase + r.manBase + r.evBase;
   r.discount = Math.round(r.subtotalClient * d);
   r.price = r.subtotalClient - r.discount;
-  r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease;
+  r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
   return r;
@@ -265,13 +277,13 @@ function bootstrap_(user) {
   });
   const out = {
     user: user,
-    settings: set,
+    settings: admin ? set : omit_(set, SALES_HIDDEN_SETTINGS),
     categories: cats,
     segments: read_('Segments'),
     equipment: equipment,
-    services: read_('Services').map(s => admin ? s : omit_(s, ['cost_rate'])),
+    services: read_('Services').map(s => admin ? s : Object.assign(omit_(s, ['cost_rate']), { client_rate: withAllow_(s.client_rate, defAllow_(set)) })),
     vendors: read_('Vendors').map(v => admin ? v : { id: v.id, name: v.name }),
-    vendorServices: read_('VendorServices').map(v => admin ? v : omit_(v, ['cost'])),
+    vendorServices: read_('VendorServices').map(v => admin ? v : Object.assign(omit_(v, ['cost']), { client_price: withAllow_(v.client_price, defAllow_(set)) })),
     clients: read_('Clients'),
     quotes: read_('Quotes').map(q => admin ? q : omit_(q, QUOTE_COST_KEYS)),
     deliveryOrders: read_('DeliveryOrders').map(d => ({ id: d.id, quote_id: d.quote_id, number: d.number, status: d.status }))
@@ -288,7 +300,11 @@ function bootstrap_(user) {
 
 function strip_(q, lines, user) {
   if (user.role === 'Admin') return { quote: q, lines: lines };
-  return { quote: omit_(q, QUOTE_COST_KEYS), lines: lines.map(l => omit_(l, LINE_COST_KEYS)) };
+  return { quote: omit_(q, QUOTE_COST_KEYS), lines: lines.map(l => {
+    const o = omit_(l, LINE_COST_KEYS);
+    if (l.kind !== 'equipment') o.rate = withAllow_(l.rate, l.allowance_pct);
+    return o;
+  }) };
 }
 
 function getQuote_(id, user) {
@@ -350,9 +366,13 @@ function saveQuote_(p, user) {
     const x = { id: o ? o.id : newId_('L'), quote_id: q.id, sort: i, kind: l.kind, ref_id: l.ref_id || '',
       description: l.description || '', description_id: l.description_id || '', basis: l.basis === 'day' ? 'day' : 'event',
       qty: Math.max(0, num_(l.qty)), rate: 0, cost: '', own_qty: '', subcon_qty: '', vendor_id: l.vendor_id || '',
-      subcon_cost: '', lease_day: '', watt: '' };
+      subcon_cost: '', lease_day: '', watt: '', allowance_pct: 0 };
     // Sales keeps the rate already on the line; new lines take the catalog rate. Admin can type any rate.
     const pickRate = catalogRate => admin && has(l.rate) ? num_(l.rate) : (keepOld ? num_(o.rate) : catalogRate);
+    // Allowance: Admin sets it per line; Sales keeps the line's saved value, new lines get the Settings default.
+    const da = defAllow_(set);
+    const pickAllow = () => admin && has(l.allowance_pct) ? Math.min(0.9, Math.max(0, num_(l.allowance_pct)))
+      : (keepOld ? num_(o.allowance_pct) : da);
     const pickCost = catalogCost => admin && has(l.cost) ? num_(l.cost) : (keepOld && has(o.cost) ? num_(o.cost) : catalogCost);
     if (l.kind === 'equipment') {
       const e = eqMap[l.ref_id];
@@ -366,6 +386,7 @@ function saveQuote_(p, user) {
       x.subcon_cost = admin && has(l.subcon_cost) ? num_(l.subcon_cost)
         : (keepOld && has(o.subcon_cost) ? num_(o.subcon_cost) : num_(e.subcon_cost_day));
       x.lease_day = eqLease_(e, set);
+      x.allowance_pct = pickAllow();
       x.watt = num_(e.watt);
     } else if (l.kind === 'service') {
       const s = svMap[l.ref_id];
@@ -374,6 +395,7 @@ function saveQuote_(p, user) {
       x.description = s.name; x.description_id = s.name_id || s.name;
       x.rate = pickRate(num_(s.client_rate));
       x.cost = pickCost(num_(s.cost_rate));
+      x.allowance_pct = pickAllow();
     } else if (l.kind === 'vendor') {
       const v = vsMap[l.ref_id];
       if (!v) throw new Error('Vendor service ' + l.ref_id + ' is not in the list any more.');
@@ -382,11 +404,14 @@ function saveQuote_(p, user) {
       x.vendor_id = v.vendor_id;
       x.rate = pickRate(num_(v.client_price));
       x.cost = pickCost(num_(v.cost));
+      x.allowance_pct = pickAllow();
     } else {
       x.kind = 'custom'; x.ref_id = '';
       x.description_id = l.description_id || x.description;
-      x.rate = num_(l.rate);
       x.cost = admin ? num_(l.cost) : (o && has(o.cost) ? num_(o.cost) : 0);
+      if (admin) { x.rate = num_(l.rate); x.allowance_pct = has(l.allowance_pct) ? Math.min(0.9, Math.max(0, num_(l.allowance_pct))) : 0; }
+      else if (keepOld && num_(l.rate) === withAllow_(o.rate, o.allowance_pct)) { x.rate = num_(o.rate); x.allowance_pct = num_(o.allowance_pct); }
+      else { x.rate = num_(l.rate); x.allowance_pct = 0; } // Sales typed a client price: no allowance on top
     }
     return x;
   });
@@ -652,7 +677,7 @@ function SEED_SETTINGS_() {
   return [
     ['company_name', 'Solusi Audio Nusantara'], ['company_address', ''], ['company_phone', ''], ['company_email', ''],
     ['logo_url', ''], ['lease_pct', '0.008'], ['quote_prefix', 'SAN-Q'], ['do_prefix', 'SAN-DO'],
-    ['quote_validity_days', '14'], ['default_lang', 'en'],
+    ['quote_validity_days', '14'], ['default_lang', 'en'], ['allowance_pct', '0.1'],
     ['terms_en', '1. Prices are in Rupiah.\n2. [Tax note]\n3. [Payment terms, e.g. down payment to lock the date]\n4. The client provides stable power at the stage area unless a genset is quoted.'],
     ['terms_id', '1. Harga dalam Rupiah.\n2. [Catatan pajak]\n3. [Ketentuan pembayaran, mis. DP untuk mengunci tanggal]\n4. Klien menyediakan listrik yang stabil di area panggung, kecuali genset termasuk dalam penawaran.']
   ].map(r => ({ key: r[0], value: r[1] }));
