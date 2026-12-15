@@ -885,7 +885,7 @@ const TXT = {
     subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', beforeTax: 'Total sebelum pajak', dpp: 'DPP Nilai Lain', grandTax: 'Total keseluruhan', secsub: 'Subtotal', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
 };
 function companyHead(st) {
-  return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(st.logo_url)}" alt="" style="height:44px">` : ''}
+  return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(logoSrc(st.logo_url))}" alt="" style="height:44px;max-width:200px;object-fit:contain">` : ''}
     <div><div class="co">${esc(st.company_name || 'Solusi Audio Nusantara')}</div>
     <div class="small muted" style="line-height:1.5">${[st.company_address, st.company_phone, st.company_email].filter(Boolean).map(esc).join(' · ')}</div></div></div>`;
 }
@@ -1190,24 +1190,70 @@ function viewUnits() {
 /* ============ settings ============ */
 const SETTINGS_FIELDS = [
   ['company_name', 'Company name'], ['company_address', 'Address'], ['company_phone', 'Phone'], ['company_email', 'Email'],
-  ['logo_url', 'Logo image URL (optional)'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
+  ['logo_url', 'Company logo (shown on quotations and delivery orders)', 'logo'], ['lease_pct', 'Equipment lease cost, % of buying price per day', 'pct'],
   ['ppn_rate', 'PPN rate, % (new quotes)', 'pct'], ['ppn_dpp', 'PPN tax base (DPP Nilai Lain), e.g. 11/12', 'text'],
   ['allowance_pct', 'Default allowance for tax & incidentals, % (margin on crew, service, vendor lines; cost buffer on subcon rent)', 'pct'],
   ['quote_prefix', 'Quote number prefix'], ['do_prefix', 'Delivery order prefix'], ['quote_validity_days', 'Quotation valid for (days)', 'num'],
   ['default_lang', 'Default quotation language', 'lang'], ['terms_en', 'Terms on quotation (English)', 'area'], ['terms_id', 'Terms on quotation (Indonesian)', 'area']];
+/* Logo: an uploaded image is stored in the Settings tab as a small data URL; a pasted Google Drive share link is
+   turned into a direct image link (works only when the file is shared as "Anyone with the link"). */
+function logoSrc(v) {
+  const s = String(v || '').trim();
+  if (!s || /^data:image\//.test(s)) return s;
+  const m = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/.exec(s) || /docs\.google\.com\/uc\?(?:export=\w+&)?id=([\w-]{20,})/.exec(s);
+  return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w800' : s;
+}
+async function shrinkLogo(file) {
+  const src = URL.createObjectURL(file);
+  let img;
+  try {
+    img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That file is not an image this browser can read. Use PNG or JPG.')); i.src = src; });
+  } finally { setTimeout(() => URL.revokeObjectURL(src), 1000); }
+  const LIMIT = 45000; // a Google Sheets cell holds 50,000 characters
+  for (const w of [600, 450, 320, 240, 180]) {
+    const k = Math.min(1, w / img.naturalWidth, (w / 2.5) / img.naturalHeight);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(img, 0, 0, cv.width, cv.height);
+    let d = cv.toDataURL('image/png'); if (d.length <= LIMIT) return d;
+    for (const q of [0.92, 0.85, 0.75]) { d = cv.toDataURL('image/webp', q); if (d.indexOf('data:image/webp') === 0 && d.length <= LIMIT) return d; }
+    const wh = document.createElement('canvas'); wh.width = cv.width; wh.height = cv.height;
+    const wx = wh.getContext('2d'); wx.fillStyle = '#fff'; wx.fillRect(0, 0, wh.width, wh.height); wx.drawImage(cv, 0, 0);
+    for (const q of [0.9, 0.8, 0.7]) { d = wh.toDataURL('image/jpeg', q); if (d.length <= LIMIT) return d; }
+  }
+  throw new Error('This logo is too detailed to store. Try a simpler PNG or a smaller image.');
+}
+function logoPreview(v) {
+  return v ? `<img src="${esc(logoSrc(v))}" alt="Current logo" style="max-height:52px;max-width:240px;object-fit:contain" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'small',style:'color:#B91C1C',textContent:'Image cannot be loaded. Upload the file instead.'}))">` : '<span class="small muted">No logo</span>';
+}
 function viewSettings() {
   if (!isAdmin()) { $('#main').innerHTML = '<div class="card">Only an Admin can open this page.</div>'; return; }
   const st = S.boot.settings, main = $('#main');
   main.innerHTML = `<div class="row between"><h1>Settings</h1><button class="btn pri" data-a="saveset">Save settings</button></div>
   <section class="card" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
-  ${SETTINGS_FIELDS.map(([k, l, t]) => `<label class="fld" ${t === 'area' ? 'style="grid-column:1/-1"' : ''}>${esc(l)}${
+  ${SETTINGS_FIELDS.map(([k, l, t]) => t === 'logo' ? `<div class="fld" style="grid-column:1/-1">${esc(l)}
+    <div class="row" style="align-items:center">
+      <div id="logoPrev" style="min-height:60px;min-width:120px;border:1px dashed #D1D5DB;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:4px 10px;background:#fff">${logoPreview(st[k])}</div>
+      <label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" style="position:absolute;left:-9999px"></label>
+      <button class="btn sm" type="button" data-a="logorm">Remove</button>
+      <input type="hidden" data-s="logo_url" id="logoVal" value="${esc(st[k])}">
+      <input id="logoUrl" placeholder="…or paste an image link" value="${/^data:/.test(String(st[k] || '')) ? '' : esc(st[k])}" style="flex:1 1 260px" aria-label="Logo image link">
+    </div><span class="small muted">PNG with a transparent background works best. It is resized automatically and saved in your Sheet.</span></div>` : `<label class="fld" ${t === 'area' ? 'style="grid-column:1/-1"' : ''}>${esc(l)}${
     t === 'area' ? `<textarea data-s="${k}" rows="5">${esc(st[k])}</textarea>` :
     t === 'lang' ? `<select data-s="${k}"><option value="en" ${st[k] !== 'id' ? 'selected' : ''}>English</option><option value="id" ${st[k] === 'id' ? 'selected' : ''}>Indonesian</option></select>` :
     `<input data-s="${k}" ${t === 'pct' ? 'type="number" step="0.01" data-pct' : t === 'num' ? 'type="number"' : ''} value="${esc(t === 'pct' ? pctVal(k === 'allowance_pct' && (st[k] === undefined || st[k] === '') ? 0.1 : st[k]) : st[k])}">`}</label>`).join('')}
   </section>
   <p class="small muted" style="margin:0">Lease cost example: 0.8% means a unit bought for 80,000,000 costs 640,000 per rental day in the profit figure.</p>`;
-  main.oninput = () => { S.dirty = true; };
+  const setLogo = v => { $('#logoVal').value = v; $('#logoPrev').innerHTML = logoPreview(v); S.dirty = true; };
+  main.oninput = e => { S.dirty = true; if (e.target.id === 'logoUrl') setLogo(e.target.value.trim()); };
+  main.onchange = async e => {
+    if (e.target.id !== 'logoFile' || !e.target.files[0]) return;
+    try { setLogo(await shrinkLogo(e.target.files[0])); $('#logoUrl').value = ''; toast('Logo ready. Click Save settings to keep it.'); }
+    catch (err) { toast(err.message, 'err'); }
+    e.target.value = '';
+  };
   main.onclick = async e => {
+    if (e.target.closest('[data-a="logorm"]')) { setLogo(''); $('#logoUrl').value = ''; return; }
     const b = e.target.closest('[data-a="saveset"]'); if (!b) return;
     const rows = $$('[data-s]').map(el => ({ key: el.dataset.s, value: el.hasAttribute('data-pct') ? String(n(el.value) / 100) : el.value }));
     b.disabled = true;
