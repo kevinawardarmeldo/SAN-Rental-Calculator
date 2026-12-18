@@ -207,11 +207,30 @@ function calcQuote(q, lines) {
     r.lines.push({ days: days, unit: unit, total: total, ra: ra });
   });
   r.subtotalBase = r.equipBase + r.manBase + r.evBase;
+  // Section discounts (% or fixed Rp) come off each section's client total first; the overall discount follows.
+  let secList = [];
+  try { secList = typeof q.sections === 'string' ? JSON.parse(q.sections || '[]') : (q.sections || []); } catch (e) { secList = []; }
+  const secById = {};
+  (Array.isArray(secList) ? secList : []).forEach(s => { if (s && s.id !== undefined && s.id !== null) secById[s.id] = s; });
+  r.sections = {}; r.grossClient = r.subtotalClient; r.secDisc = 0;
+  (lines || []).forEach((l, i) => {
+    const k = l.section_id || '';
+    const o = r.sections[k] || (r.sections[k] = { gross: 0, disc: 0, net: 0 });
+    o.gross += r.lines[i].total;
+  });
+  Object.keys(r.sections).forEach(k => {
+    const o = r.sections[k], s = secById[k];
+    let dsc = 0;
+    if (s && n(s.disc) > 0) dsc = s.disc_type === 'amt' ? Math.min(o.gross, Math.round(n(s.disc))) : Math.round(o.gross * Math.min(1, n(s.disc)));
+    o.disc = dsc; o.net = o.gross - dsc; r.secDisc += dsc;
+  });
+  r.subtotalClient = r.grossClient - r.secDisc;
   r.discount = Math.round(r.subtotalClient * d);
   r.price = r.subtotalClient - r.discount;
   r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
+  r.effDisc = r.grossClient ? 1 - r.price / r.grossClient : 0;
   // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
   r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
   // One effective rate (11% today). Older quotes stored "12% × DPP 11/12": that pair is read as 11%.
@@ -539,7 +558,8 @@ function initSections(Q) {
   const q = Q.quote; let secs = [];
   try { secs = JSON.parse(q.sections || '[]'); } catch (e) { secs = []; }
   if (!Array.isArray(secs) || !secs.length) secs = [{ id: 'S1', name: 'Equipment', lot: lotOn(q, 'lot_equipment') }, { id: 'S2', name: 'Crew, transport & other', lot: lotOn(q, 'lot_services') }];
-  secs = secs.map(s => ({ id: String(s.id), name: String(s.name == null ? '' : s.name), lot: s.lot === true || truthy(s.lot) }));
+  secs = secs.map(s => ({ id: String(s.id), name: String(s.name == null ? '' : s.name), lot: s.lot === true || truthy(s.lot),
+    disc_type: s.disc_type === 'amt' ? 'amt' : 'pct', disc: Math.max(0, n(s.disc)) }));
   const ids = new Set(secs.map(s => s.id));
   Q.lines.forEach(l => { if (!ids.has(l.section_id)) l.section_id = l.kind === 'equipment' ? secs[0].id : (secs[1] || secs[0]).id; });
   Q.sections = secs;
@@ -596,6 +616,9 @@ function drawLines() {
         <input data-sec="${si}" data-sk="name" value="${esc(s.name)}" placeholder="Section name" aria-label="Section name" style="flex:1 1 220px;font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;font-size:16px;height:38px">
         <span class="small muted" id="sect-${esc(s.id)}" style="white-space:nowrap"></span>
         <label class="row small" style="gap:6px;cursor:pointer;flex-wrap:nowrap;white-space:nowrap"><input type="checkbox" data-sec="${si}" data-sk="lot" style="width:18px;height:18px;min-width:0" ${s.lot ? 'checked' : ''}> Show as 1 lot</label>
+        <span class="row small" style="gap:4px;flex-wrap:nowrap;white-space:nowrap">Discount
+          <input type="number" min="0" step="${s.disc_type === 'amt' ? 50000 : 1}" data-sec="${si}" data-sk="disc" value="${n(s.disc) ? (s.disc_type === 'amt' ? n(s.disc) : pctVal(s.disc)) : ''}" placeholder="0" aria-label="Section discount" style="width:${s.disc_type === 'amt' ? 110 : 64}px;height:32px;text-align:right">
+          <select data-sec="${si}" data-sk="disc_type" aria-label="Discount type" style="height:32px;padding:0 4px"><option value="pct" ${s.disc_type !== 'amt' ? 'selected' : ''}>%</option><option value="amt" ${s.disc_type === 'amt' ? 'selected' : ''}>Rp</option></select></span>
         <div class="row" style="gap:4px;flex-wrap:nowrap">
           <button class="btn sm" data-a="sup" data-s="${si}" ${si === 0 ? 'disabled' : ''} aria-label="Move section up">▲</button>
           <button class="btn sm" data-a="sdn" data-s="${si}" ${si === secs.length - 1 ? 'disabled' : ''} aria-label="Move section down">▼</button>
@@ -643,21 +666,26 @@ function refreshCalc() {
     const el = $('#tot-' + i); if (!el) return;
     el.innerHTML = fmt(base) + (days !== 1 ? `<div class="small muted">${days} days</div>` : '');
   });
-  (S.Q.sections || []).forEach(s => { const el = document.getElementById('sect-' + s.id); if (el) el.textContent = fmt(secSum[s.id] || 0); });
+  (S.Q.sections || []).forEach(s => {
+    const el = document.getElementById('sect-' + s.id); if (!el) return;
+    const o = c.sections[s.id] || { gross: 0, disc: 0, net: 0 };
+    el.textContent = o.disc ? `${fmt(o.gross)} → ${fmt(o.net)}` : fmt(o.gross);
+  });
   const seg = byId(S.boot.segments, q.segment_id) || {};
-  const overSeg = n(q.discount_pct) > n(seg.discount_pct) + 1e-9;
+  const overSeg = c.effDisc > n(seg.discount_pct) + 1e-4;
   $('#summary').innerHTML = `<div class="sum">
     <h2>Summary</h2>
     <div class="ln"><span>Equipment × ${c.eventDays} day${c.eventDays > 1 ? 's' : ''}</span><span>${fmt(c.equipBase)}</span></div>
     <div class="ln"><span>Crew × ${c.crewDays} day${c.crewDays !== 1 ? 's' : ''}</span><span>${fmt(c.manBase)}</span></div>
     <div class="ln"><span>Per-event items</span><span>${fmt(c.evBase)}</span></div>
     <div class="ln tot"><span>Subtotal</span><span>${fmt(c.subtotalBase)}</span></div>
-    <div class="ln muted"><span>After margin up ${pctStr(c.margin)}</span><span>${fmt(c.subtotalClient)}</span></div>
+    <div class="ln muted"><span>After margin up ${pctStr(c.margin)}</span><span>${fmt(c.grossClient)}</span></div>
+    ${c.secDisc ? `<div class="ln muted"><span>Section discounts</span><span>− ${fmt(c.secDisc)}</span></div>` : ''}
     <div class="ln muted"><span>Discount ${pctStr(c.discountPct)}${seg.name ? ' (' + esc(seg.name) + ')' : ''}</span><span>− ${fmt(c.discount)}</span></div>
     ${c.ppnOn ? `<div class="ln tot"><span>Client price</span><span>${fmt(c.price)}</span></div>
     <div class="ln muted"><span>PPN ${pctStr(c.ppnRate)}</span><span>+ ${fmt(c.ppn)}</span></div>
     <div class="okbox"><span>Grand total</span><span>Rp ${fmt(c.grand)}</span></div>` : `<div class="okbox"><span>Client price</span><span>Rp ${fmt(c.price)}</span></div>`}
-    ${!a && overSeg ? `<div class="warn">This discount is above the ${esc(seg.name || 'segment')} default (${pctStr(seg.discount_pct)}). An Admin must approve it before the quotation can be printed without the “draft” mark.</div>` : ''}
+    ${!a && overSeg ? `<div class="warn">All discounts together (${(c.effDisc * 100).toFixed(1)}%) are above the ${esc(seg.name || 'segment')} default (${pctStr(seg.discount_pct)}). An Admin must approve it before the quotation can be printed without the “draft” mark.</div>` : ''}
     ${a ? `<div class="hd">Internal (Admin only)</div>
     <div class="ln"><span>Crew cost</span><span>${fmt(c.costMan)}</span></div>
     <div class="ln"><span>Per-event &amp; vendor cost</span><span>${fmt(c.costEvent)}</span></div>
@@ -681,6 +709,14 @@ function bindEditor() {
     if (t.id === 'qnumIn') { S.Q.quote.number = t.value; setDirty(); return; }
     if (t.dataset.sk === 'name') { S.Q.sections[+t.dataset.sec].name = t.value; syncSections(); setDirty(); return; }
     if (t.dataset.sk === 'lot') { S.Q.sections[+t.dataset.sec].lot = t.checked; syncSections(); setDirty(); return; }
+    if (t.dataset.sk === 'disc' || t.dataset.sk === 'disc_type') {
+      const si = +t.dataset.sec, sec = S.Q.sections[si];
+      const inp = $(`[data-sec="${si}"][data-sk="disc"]`), typ = $(`[data-sec="${si}"][data-sk="disc_type"]`).value;
+      sec.disc_type = typ;
+      sec.disc = typ === 'amt' ? Math.max(0, Math.round(n(inp.value))) : Math.min(1, Math.max(0, n(inp.value) / 100));
+      if (t.dataset.sk === 'disc_type') { inp.step = typ === 'amt' ? 50000 : 1; inp.style.width = (typ === 'amt' ? 110 : 64) + 'px'; }
+      syncSections(); setDirty(); refreshCalc(); return;
+    }
     if (t.dataset.f) {
       const k = t.dataset.f, q = S.Q.quote;
       if (['client_id', 'segment_id', 'status', 'start_date', 'end_date'].includes(k)) return; // handled on change
@@ -892,10 +928,10 @@ async function saveQuote(btn) {
 const TXT = {
   en: { title: 'Quotation', no: 'No.', date: 'Date', valid: 'Valid until', to: 'To', event: 'Event', venue: 'Venue', when: 'Date',
     item: 'Item', qty: 'Qty', days: 'Days', rate: 'Rate', total: 'Total', equipment: 'Equipment', services: 'Crew, transport & other',
-    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', beforeTax: 'Total before tax', dpp: 'DPP Nilai Lain', grandTax: 'Grand total', secsub: 'Subtotal', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', lot: 'lot', day: 'day', days_: 'days', power: 'Total power' },
+    subtotal: 'Subtotal', discount: 'Discount', grand: 'Total price', beforeTax: 'Total before tax', dpp: 'DPP Nilai Lain', grandTax: 'Grand total', secsub: 'Subtotal', secTotal: 'Total', regards: 'Regards,', approved: 'Approved by,', draft: 'DRAFT – awaiting approval', lot: 'lot', day: 'day', days_: 'days', power: 'Total power' },
   id: { title: 'Penawaran Harga', no: 'No.', date: 'Tanggal', valid: 'Berlaku sampai', to: 'Kepada', event: 'Acara', venue: 'Lokasi', when: 'Tanggal acara',
     item: 'Uraian', qty: 'Jml', days: 'Hari', rate: 'Harga', total: 'Total', equipment: 'Peralatan', services: 'Kru, transportasi & lainnya',
-    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', beforeTax: 'Total sebelum pajak', dpp: 'DPP Nilai Lain', grandTax: 'Total keseluruhan', secsub: 'Subtotal', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
+    subtotal: 'Subtotal', discount: 'Diskon', grand: 'Total harga', beforeTax: 'Total sebelum pajak', dpp: 'DPP Nilai Lain', grandTax: 'Total keseluruhan', secsub: 'Subtotal', secTotal: 'Total', regards: 'Hormat kami,', approved: 'Disetujui oleh,', draft: 'DRAFT – menunggu persetujuan', lot: 'lot', day: 'hari', days_: 'hari', power: 'Total daya' }
 };
 function companyHead(st) {
   return `<div style="display:flex;gap:12px;align-items:center">${st.logo_url ? `<img src="${esc(logoSrc(st.logo_url))}" alt="" style="height:44px;max-width:200px;object-fit:contain">` : ''}
@@ -941,9 +977,13 @@ function openQuotation() {
     ${S.Q.sections.map(sec => {
       const idx = lines.map((l, i) => i).filter(i => lines[i].section_id === sec.id);
       if (!idx.length) return '';
-      const sum = idx.reduce((t, i) => t + c.lines[i].total, 0);
-      const body = sec.lot ? lotBlock(idx, sec.name) : idx.map(row).join('') +
-        (idx.length > 1 ? `<tr><td colspan="4" class="r" style="font-weight:600">${T.secsub} ${esc(sec.name)}</td><td class="r" style="font-weight:600">${fmt(sum)}</td></tr>` : '');
+      const o = c.sections[sec.id] || { gross: 0, disc: 0, net: 0 };
+      const sumRow = (label, val, strong) => `<tr><td colspan="4" class="r" style="${strong ? 'font-weight:600' : ''}">${label}</td><td class="r" style="${strong ? 'font-weight:600' : ''}">${val}</td></tr>`;
+      const discRows = o.disc ? (sec.lot ? '' : sumRow(T.secsub, fmt(o.gross))) +
+        sumRow(sec.disc_type === 'amt' ? T.discount : `${T.discount} ${pctStr(sec.disc)}`, '− ' + fmt(o.disc)) +
+        sumRow(`${T.secTotal} ${esc(sec.name)}`, fmt(o.net), true) : '';
+      const body = sec.lot ? lotBlock(idx, sec.name) + discRows : idx.map(row).join('') +
+        (o.disc ? discRows : (idx.length > 1 ? sumRow(`${T.secsub} ${esc(sec.name)}`, fmt(o.gross), true) : ''));
       return `<div class="lbl" style="margin:14px 0 2px">${esc(sec.name)}</div><table class="t">${head}<tbody>${body}</tbody></table>`;
     }).join('')}
     <table class="t" style="margin-top:12px"><tbody>
@@ -964,7 +1004,7 @@ function exportQuote() {
   const { quote: q, lines } = S.Q, c = calcQuote(q, lines), a = isAdmin();
   const rows = [['Quote no', q.number], ['Client', q.client_name], ['Event', q.event_name], ['Venue', q.venue],
     ['Start', q.start_date], ['End', q.end_date], ['Event days', c.eventDays], ['Crew days', c.crewDays], ['Segment', segName(q.segment_id)],
-    ['Subtotal (client)', c.subtotalClient], ['Discount', c.discount], ['Client price (before PPN)', c.price],
+    ['Sections before discount', c.grossClient], ['Section discounts', c.secDisc], ['Subtotal (client)', c.subtotalClient], ['Discount', c.discount], ['Client price (before PPN)', c.price],
     ['PPN', c.ppn], ['Grand total', c.ppnOn ? c.grand : c.price]];
   if (a) rows.push(['Crew cost', c.costMan], ['Per-event & vendor cost', c.costEvent], ['Subcon equipment rent', c.costSubcon], ['Equipment lease cost', c.costLease], ['Total cost', c.totalCost], ['Profit', c.profit]);
   rows.push([], ['Section', 'Kind', 'Item', 'Qty', 'Days', 'Client rate', 'Client total'].concat(a ? ['Own qty', 'Subcon qty', 'Vendor', 'Cost total'] : []));

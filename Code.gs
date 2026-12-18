@@ -29,7 +29,7 @@ const TABLES = {
     'event_days', 'crew_days', 'segment_id', 'margin_pct', 'discount_pct', 'discount_approved', 'lang', 'status',
     'notes', 'created_by', 'updated_by', 'updated_at', 'subtotal_client', 'discount_amount', 'client_price',
     'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services', 'sections', 'ppn_on', 'ppn_rate', 'ppn_dpp',
-    'ppn_amount', 'grand_total'],
+    'ppn_amount', 'grand_total', 'eff_discount'],
   QuoteLines: ['id', 'quote_id', 'sort', 'kind', 'ref_id', 'description', 'description_id', 'basis', 'qty', 'rate',
     'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct', 'section_id'],
   DeliveryOrders: ['id', 'quote_id', 'number', 'date', 'loadin', 'return_due', 'status', 'notes', 'updated_at'],
@@ -260,11 +260,30 @@ function calcQuote(q, lines) {
     r.lines.push({ days: days, unit: unit, total: total, ra: ra });
   });
   r.subtotalBase = r.equipBase + r.manBase + r.evBase;
+  // Section discounts (% or fixed Rp) come off each section's client total first; the overall discount follows.
+  let secList = [];
+  try { secList = typeof q.sections === 'string' ? JSON.parse(q.sections || '[]') : (q.sections || []); } catch (e) { secList = []; }
+  const secById = {};
+  (Array.isArray(secList) ? secList : []).forEach(s => { if (s && s.id !== undefined && s.id !== null) secById[s.id] = s; });
+  r.sections = {}; r.grossClient = r.subtotalClient; r.secDisc = 0;
+  (lines || []).forEach((l, i) => {
+    const k = l.section_id || '';
+    const o = r.sections[k] || (r.sections[k] = { gross: 0, disc: 0, net: 0 });
+    o.gross += r.lines[i].total;
+  });
+  Object.keys(r.sections).forEach(k => {
+    const o = r.sections[k], s = secById[k];
+    let dsc = 0;
+    if (s && n(s.disc) > 0) dsc = s.disc_type === 'amt' ? Math.min(o.gross, Math.round(n(s.disc))) : Math.round(o.gross * Math.min(1, n(s.disc)));
+    o.disc = dsc; o.net = o.gross - dsc; r.secDisc += dsc;
+  });
+  r.subtotalClient = r.grossClient - r.secDisc;
   r.discount = Math.round(r.subtotalClient * d);
   r.price = r.subtotalClient - r.discount;
   r.totalCost = r.costMan + r.costEvent + r.costSubcon + r.costLease + r.costAllow;
   r.profit = r.price - r.totalCost;
   r.profitPct = r.price ? r.profit / r.price : 0;
+  r.effDisc = r.grossClient ? 1 - r.price / r.grossClient : 0;
   // PPN goes on top of the client price (pass-through tax, so profit is unaffected).
   r.ppnOn = q.ppn_on === true || String(q.ppn_on).toUpperCase() === 'TRUE';
   // One effective rate (11% today). Older quotes stored "12% × DPP 11/12": that pair is read as 11%.
@@ -383,7 +402,10 @@ function saveQuote_(p, user) {
     let id = String(s && s.id || 'S' + (i + 1)).slice(0, 24);
     if (seen[id]) id = id + '-' + i;
     seen[id] = 1;
-    return { id: id, name: String(s && s.name !== undefined ? s.name : 'Section ' + (i + 1)).slice(0, 100), lot: !!(s && (s.lot === true || truthy_(s.lot))) };
+    const dt = s && s.disc_type === 'amt' ? 'amt' : 'pct';
+    const dv = Math.max(0, num_(s && s.disc));
+    return { id: id, name: String(s && s.name !== undefined ? s.name : 'Section ' + (i + 1)).slice(0, 100), lot: !!(s && (s.lot === true || truthy_(s.lot))),
+      disc_type: dt, disc: dt === 'pct' ? Math.min(1, dv) : Math.round(dv) };
   });
   q.sections = JSON.stringify(secs);
   // PPN: on/off per quote; the rate and tax base are fixed on the quote when PPN is first switched on.
@@ -399,12 +421,7 @@ function saveQuote_(p, user) {
   q.lot_equipment = truthy_(q.lot_equipment) ? 'TRUE' : 'FALSE';
   q.lot_services = (q.lot_services === '' || q.lot_services === undefined || q.lot_services === null || truthy_(q.lot_services)) ? 'TRUE' : 'FALSE';
 
-  // Discount approval: Admin saves are approved. A Sales discount above the segment default needs an Admin.
   const segDisc = num_((segMap[q.segment_id] || {}).discount_pct);
-  if (admin) q.discount_approved = 'TRUE';
-  else if (q.discount_pct <= segDisc + 1e-9) q.discount_approved = 'TRUE';
-  else if (old && truthy_(old.discount_approved) && Math.abs(num_(old.discount_pct) - q.discount_pct) < 1e-9) q.discount_approved = 'TRUE';
-  else q.discount_approved = 'FALSE';
 
   const oldLines = byId_(allLines.filter(l => old && l.quote_id === old.id));
   const has = v => v !== '' && v !== null && v !== undefined;
@@ -480,6 +497,15 @@ function saveQuote_(p, user) {
   q.profit = c.profit;
   q.total_watt = c.watt;
   q.ppn_amount = c.ppn;
+  // Discount approval: Admin saves are approved. For Sales, all discounts together (sections + overall, as a share
+  // of the undiscounted total) above the segment default need an Admin.
+  const eff = Math.round(c.effDisc * 10000) / 10000;
+  q.eff_discount = eff;
+  const oldEff = old ? (old.eff_discount === '' || old.eff_discount === undefined ? num_(old.discount_pct) : num_(old.eff_discount)) : -1;
+  if (admin) q.discount_approved = 'TRUE';
+  else if (eff <= segDisc + 1e-4) q.discount_approved = 'TRUE';
+  else if (old && truthy_(old.discount_approved) && Math.abs(oldEff - eff) < 1e-4) q.discount_approved = 'TRUE';
+  else q.discount_approved = 'FALSE';
   q.grand_total = c.ppnOn ? c.grand : c.price;
   q.updated_by = user.email;
   q.updated_at = nowIso_();
