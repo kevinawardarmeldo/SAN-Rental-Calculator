@@ -31,7 +31,7 @@ const TABLES = {
     'total_cost', 'profit', 'total_watt', 'lot_equipment', 'lot_services', 'sections', 'ppn_on', 'ppn_rate', 'ppn_dpp',
     'ppn_amount', 'grand_total', 'eff_discount'],
   QuoteLines: ['id', 'quote_id', 'sort', 'kind', 'ref_id', 'description', 'description_id', 'basis', 'qty', 'rate',
-    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct', 'section_id'],
+    'cost', 'own_qty', 'subcon_qty', 'vendor_id', 'subcon_cost', 'lease_day', 'watt', 'allowance_pct', 'section_id', 'hide_on_quote'],
   DeliveryOrders: ['id', 'quote_id', 'number', 'date', 'loadin', 'return_due', 'status', 'notes', 'updated_at'],
   DOLines: ['id', 'do_id', 'equipment_id', 'description', 'unit_id', 'serial', 'source', 'vendor_id', 'out_ok',
     'back_ok', 'condition_back', 'sort']
@@ -478,6 +478,8 @@ function saveQuote_(p, user) {
       else if (keepOld && num_(l.rate) === withAllow_(o.rate, o.allowance_pct)) { x.rate = num_(o.rate); x.allowance_pct = num_(o.allowance_pct); }
       else { x.rate = num_(l.rate); x.allowance_pct = 0; } // Sales typed a client price: no allowance on top
     }
+    // Lines in a lot section can be left off the quotation's item list; they still count in every total.
+    x.hide_on_quote = truthy_(l.hide_on_quote) ? 'TRUE' : '';
     const secIds = secs.map(s => s.id);
     x.section_id = secIds.indexOf(l.section_id) >= 0 ? l.section_id : (x.kind === 'equipment' ? secIds[0] : (secIds[1] || secIds[0]));
     return x;

@@ -571,6 +571,10 @@ function syncSections() { S.Q.quote.sections = JSON.stringify(S.Q.sections); }
 
 function lineRow(i, k, count, a, cols) {
   const l = S.Q.lines[i], secs = S.Q.sections;
+  const inLot = (secs.find(x => x.id === l.section_id) || {}).lot;
+  const hidden = inLot && truthy(l.hide_on_quote);
+  const showBox = inLot ? `<label class="row small muted" style="gap:5px;margin-top:4px;cursor:pointer;flex-wrap:nowrap"><input type="checkbox" data-l="${i}" data-k="show" style="width:15px;height:15px;min-width:0" ${hidden ? '' : 'checked'}> Show on quotation</label>` : '';
+  const trStyle = hidden ? ' style="opacity:.55"' : '';
   const vendorOpts = sel => `<option value="">— vendor —</option>` + S.boot.vendors.map(v => `<option value="${esc(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   const order = `<div class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn sm" data-a="lup" data-i="${i}" ${k === 0 ? 'disabled' : ''} aria-label="Move line up">▲</button><button class="btn sm" data-a="ldn" data-i="${i}" ${k === count - 1 ? 'disabled' : ''} aria-label="Move line down">▼</button></div>`;
   const others = secs.filter(x => x.id !== l.section_id);
@@ -578,7 +582,7 @@ function lineRow(i, k, count, a, cols) {
   if (l.kind === 'equipment') {
     const rateCell = a ? `<input class="num" type="number" min="0" step="5000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate per day">` : fmt(l.rate);
     const untracked = S.Q.avail && !(S.Q.avail.tracked || {})[l.ref_id];
-    return `<tr><td>${esc(l.description)}${n(l.rate) ? '' : ' <span class="chip warn">no price</span>'}${untracked ? '<div class="small muted">stock not tracked</div>' : ''}</td>
+    return `<tr${trStyle}><td>${esc(l.description)}${n(l.rate) ? '' : ' <span class="chip warn">no price</span>'}${untracked ? '<div class="small muted">stock not tracked</div>' : ''}${showBox}</td>
       <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
       <td><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="num" type="number" min="0" style="width:50px" id="own-${i}" data-l="${i}" data-k="own_qty" value="${n(l.own_qty)}" aria-label="Own units"><span class="small muted" id="sub-${i}" style="white-space:nowrap">+ ${n(l.subcon_qty)} subcon</span></div></td>
       <td class="r">${rateCell}<div class="small muted">/ day</div></td>${a ? `<td class="r small muted">lease ${fmt(l.lease_day)}</td><td class="r small muted">—</td>` : ''}
@@ -594,7 +598,7 @@ function lineRow(i, k, count, a, cols) {
   }
   const custom = l.kind === 'custom';
   const tag = l.kind === 'vendor' ? `<div class="small muted">${esc(vendorName(l.vendor_id) || 'Vendor')}</div>` : (custom ? '<div class="small muted">Custom</div>' : '');
-  return `<tr><td>${custom ? `<input data-l="${i}" data-k="description" value="${esc(l.description)}" placeholder="Description (EN)" aria-label="Description English"><input style="margin-top:4px" data-l="${i}" data-k="description_id" value="${esc(l.description_id)}" placeholder="Uraian (ID)" aria-label="Description Indonesian">` : esc(l.description)}${tag}</td>
+  return `<tr${trStyle}><td>${custom ? `<input data-l="${i}" data-k="description" value="${esc(l.description)}" placeholder="Description (EN)" aria-label="Description English"><input style="margin-top:4px" data-l="${i}" data-k="description_id" value="${esc(l.description_id)}" placeholder="Uraian (ID)" aria-label="Description Indonesian">` : esc(l.description)}${tag}${showBox}</td>
     <td><input class="num" type="number" min="0" data-l="${i}" data-k="qty" value="${n(l.qty)}" aria-label="Quantity"></td>
     <td>${custom ? `<select data-l="${i}" data-k="basis" aria-label="Basis"><option value="event" ${l.basis !== 'day' ? 'selected' : ''}>/ event</option><option value="day" ${l.basis === 'day' ? 'selected' : ''}>/ crew day</option></select>` : (l.basis === 'day' ? '/ crew day' : '/ event')}</td>
     <td class="r">${a || custom ? `<input class="num" type="number" min="0" step="1000" data-l="${i}" data-k="rate" value="${n(l.rate)}" aria-label="Rate">` : fmt(l.rate)}</td>
@@ -708,7 +712,7 @@ function bindEditor() {
     if (t.classList.contains('eqq')) return showEqResults(t.dataset.sid);
     if (t.id === 'qnumIn') { S.Q.quote.number = t.value; setDirty(); return; }
     if (t.dataset.sk === 'name') { S.Q.sections[+t.dataset.sec].name = t.value; syncSections(); setDirty(); return; }
-    if (t.dataset.sk === 'lot') { S.Q.sections[+t.dataset.sec].lot = t.checked; syncSections(); setDirty(); return; }
+    if (t.dataset.sk === 'lot') { S.Q.sections[+t.dataset.sec].lot = t.checked; syncSections(); setDirty(); drawLines(); return; }
     if (t.dataset.sk === 'disc' || t.dataset.sk === 'disc_type') {
       const si = +t.dataset.sec, sec = S.Q.sections[si];
       const inp = $(`[data-sec="${si}"][data-sk="disc"]`), typ = $(`[data-sec="${si}"][data-sk="disc_type"]`).value;
@@ -734,6 +738,9 @@ function bindEditor() {
       setDirty();
       if (['event_days', 'crew_days', 'margin_pct', 'discount_pct'].includes(k)) refreshCalc();
       return;
+    }
+    if (t.dataset.l != null && t.dataset.k === 'show') {
+      S.Q.lines[+t.dataset.l].hide_on_quote = t.checked ? '' : 'TRUE'; setDirty(); drawLines(); return;
     }
     if (t.dataset.l != null) {
       const i = +t.dataset.l, k = t.dataset.k, l = S.Q.lines[i];
@@ -962,7 +969,7 @@ function openQuotation() {
     return `<tr><td>${esc(desc(l))}</td><td class="r">${n(l.qty)}</td><td class="r">${cl.days}</td><td class="r">${fmt(cl.unit)}</td><td class="r">${fmt(cl.total)}</td></tr>`; };
   const lotBlock = (idx, title) => {
     const sum = idx.reduce((a, i) => a + c.lines[i].total, 0);
-    const items = idx.map(i => { const l = lines[i]; return `<div>· ${esc(desc(l))}${n(l.qty) > 1 ? ' × ' + n(l.qty) : ''}</div>`; }).join('');
+    const items = idx.filter(i => !truthy(lines[i].hide_on_quote)).map(i => { const l = lines[i]; return `<div>· ${esc(desc(l))}${n(l.qty) > 1 ? ' × ' + n(l.qty) : ''}</div>`; }).join('');
     return `<tr><td><b>${esc(title)}</b><div class="small" style="margin-top:4px;line-height:1.55;color:#374151">${items}</div></td><td class="r" style="vertical-align:top">1 ${T.lot}</td><td></td><td></td><td class="r" style="vertical-align:top">${fmt(sum)}</td></tr>`;
   };
   const head = `<thead><tr><th style="width:52%">${T.item}</th><th class="r" style="width:8%">${T.qty}</th><th class="r" style="width:8%">${T.days}</th><th class="r" style="width:15%">${T.rate}</th><th class="r" style="width:17%">${T.total}</th></tr></thead>`;
